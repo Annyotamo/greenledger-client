@@ -140,13 +140,15 @@ export function rollUpPhysical(entries: { name: string; scored: Scored }[]): Sco
     return { rating: worst.scored.rating, driver: `${worst.name}: ${worst.scored.driver}`, notRatedReason: null };
 }
 
-/** % of Scope 1 under emissions-limiting rules (CCTS), mirroring SASB EM-IS-110a.1. Unknowns stay out of the top number. */
+/** % of Scope 1 under emissions-limiting rules (CCTS), mirroring SASB EM-IS-110a.1. Unknowns are never counted as covered.
+ *  null ("Not known") when no facility with emissions has a yes/no answer: 0% would claim "none covered". */
 export function cctsShare(facilities: { scope1_tco2e: number | null; ccts_covered: TriState }[]) {
     const withEmissions = facilities.filter((f) => f.scope1_tco2e !== null);
     const total = withEmissions.reduce((s, f) => s + (f.scope1_tco2e as number), 0);
     const covered = withEmissions.filter((f) => f.ccts_covered === "yes").reduce((s, f) => s + (f.scope1_tco2e as number), 0);
+    const answered = withEmissions.some((f) => f.ccts_covered !== "unknown");
     return {
-        pct: total > 0 ? (covered / total) * 100 : null,
+        pct: total > 0 && answered ? (covered / total) * 100 : null,
         unknownCount: facilities.filter((f) => f.ccts_covered === "unknown").length,
         missingEmissionsCount: facilities.length - withEmissions.length,
     };

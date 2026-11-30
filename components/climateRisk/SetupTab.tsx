@@ -256,7 +256,10 @@ function MismatchNote({ facility: f }: { facility: AssessmentDetail["facilities"
 function DistrictSearch({ facility: f, onDone }: { facility: AssessmentDetail["facilities"][number]; onDone: () => void }) {
     const [draft, setDraft] = useState(f.city);
     const [query, setQuery] = useState(f.city);
-    const { data: results = [], isFetching, error: searchError } = useThinkHazardSearch(query);
+    const { data, isFetching, error: searchError } = useThinkHazardSearch(query);
+    // Results belong to the searched text: once the box changes they are stale, so neither they nor their Confirm show.
+    const current = draft === query;
+    const results = current ? (data ?? []) : [];
     const action = useRiskAction();
     // A district in another state is confirmed only with a written reason.
     const [pending, setPending] = useState<ThinkHazardDivision | null>(null);
@@ -275,7 +278,16 @@ function DistrictSearch({ facility: f, onDone }: { facility: AssessmentDetail["f
                 <label className="sr-only" htmlFor={`q-${f.id}`}>
                     Search ThinkHazard districts
                 </label>
-                <Input id={`q-${f.id}`} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="District name" className="max-w-xs" />
+                <Input
+                    id={`q-${f.id}`}
+                    value={draft}
+                    onChange={(e) => {
+                        setDraft(e.target.value);
+                        setPending(null);
+                    }}
+                    placeholder="District name"
+                    className="max-w-xs"
+                />
                 <Button type="submit" variant="secondary" size="sm">
                     <MaterialIcon name="search" size="sm" />
                     Search
@@ -284,9 +296,9 @@ function DistrictSearch({ facility: f, onDone }: { facility: AssessmentDetail["f
             <p className="text-[11px] text-on-surface-variant">
                 District search by <SourceLink href="https://thinkhazard.org">ThinkHazard! (GFDRR)</SourceLink>
             </p>
-            {isFetching && <p className="text-[12px] text-on-surface-variant">Searching…</p>}
-            <ErrorNote error={searchError} />
-            {!isFetching && !searchError && query.trim().length >= 2 && results.length === 0 && (
+            {current && isFetching && <p className="text-[12px] text-on-surface-variant">Searching…</p>}
+            {current && <ErrorNote error={searchError} />}
+            {current && !isFetching && !searchError && query.trim().length >= 2 && results.length === 0 && (
                 <p className="text-[12px] text-on-surface-variant">
                     No ThinkHazard district matches “{query}”. Search by district, not town (e.g. “Paschim Bardhaman” for Jamuria), or try an older name.
                 </p>

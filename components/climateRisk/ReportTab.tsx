@@ -10,7 +10,7 @@ import { clearOverride, overrideRating } from "@/lib/climateRisk/api";
 import { cctsShare, MIN_OVERRIDE_REASON, RATING_LABEL, SCENARIO_LABEL } from "@/lib/climateRisk/engine";
 import { useRiskAction } from "@/lib/climateRisk/hooks";
 import type { AssessmentDetail, Rating, RiskRating } from "@/lib/climateRisk/types";
-import { ErrorNote, formatCrore, formatDateTime, formatPct, formatT, NotRatedNote, RatingBadge, SectionTitle, SourceLink } from "./RiskUi";
+import { ErrorNote, formatCrore, formatDateTime, formatPct, formatT, facilityCount, NotRatedNote, PartialTag, RatingBadge, SectionTitle, SourceLink } from "./RiskUi";
 import { companyGrid, horizonYears } from "./TransitionTab";
 import { LimitsFooter } from "./PhysicalTab";
 
@@ -35,7 +35,15 @@ export function ReportTab({ data, canEdit }: Props) {
         <div className="space-y-8">
             <div className="grid gap-4 lg:grid-cols-2">
                 <RatingCard title="Physical risk" icon="flood" rating={company("physical")} canEdit={canEdit} onOverride={setEditing} empty="Physical step not run" />
-                <RatingCard title="Transition risk" icon="payments" rating={company("transition")} canEdit={canEdit} onOverride={setEditing} empty="Transition step not run" />
+                <RatingCard
+                    title="Transition risk"
+                    icon="payments"
+                    rating={company("transition")}
+                    partial={data.assessment.transition_run_at ? (companyGrid(data)[0]?.cells[0]?.missing ?? 0) : 0}
+                    canEdit={canEdit}
+                    onOverride={setEditing}
+                    empty="Transition step not run"
+                />
             </div>
             <p className="-mt-4 text-[12px] text-on-surface-variant">Two ratings side by side; there is no blended climate score. Each one opens to the facilities behind it below.</p>
 
@@ -97,6 +105,7 @@ function RatingCard({
     title,
     icon,
     rating,
+    partial = 0,
     canEdit,
     onOverride,
     empty,
@@ -104,6 +113,7 @@ function RatingCard({
     title: string;
     icon: string;
     rating?: RiskRating;
+    partial?: number;
     canEdit: boolean;
     onOverride: (r: RiskRating) => void;
     empty: string;
@@ -125,7 +135,10 @@ function RatingCard({
                 </div>
                 {rating ? (
                     <>
-                        <RatingBadge rating={rating.final_rating} size="lg" />
+                        <div className="flex flex-wrap items-center gap-2">
+                            <RatingBadge rating={rating.final_rating} size="lg" />
+                            {partial > 0 && <PartialTag missing={partial} />}
+                        </div>
                         <p className="text-[12px] text-on-surface-variant">{rating.driver}</p>
                         <NotRatedNote reason={rating.not_rated_reason} />
                         <AdjustedNote rating={rating} />
@@ -323,7 +336,7 @@ function RisksFound({ data }: { data: AssessmentDetail }) {
                                     <TableCell>Policy and legal</TableCell>
                                     <TableCell>{horizonYears(data).join(" · ")}</TableCell>
                                     <TableCell className="text-[12px]">
-                                        {priced.length} facilities with Scope 1 emissions
+                                        {facilityCount(priced.length)} with Scope 1 emissions
                                         {priced.length < data.facilities.length && ` (${data.facilities.length - priced.length} not rated: emissions missing)`}
                                     </TableCell>
                                 </TableRow>
@@ -384,10 +397,10 @@ function Metrics({ data }: { data: AssessmentDetail }) {
     const grid = data.assessment.transition_run_at ? companyGrid(data) : [];
 
     const tiles = [
-        { label: "Scope 1", value: `${formatT(s1)} tCO₂e`, note: missing ? `${missing} facility missing` : "GHG engine", ref: "29(a)" },
+        { label: "Scope 1", value: `${formatT(s1)} tCO₂e`, note: missing ? `${facilityCount(missing)} missing` : "GHG engine", ref: "29(a)" },
         { label: "Scope 2", value: `${formatT(s2)} tCO₂e`, note: "Shown, not priced", ref: "29(a)" },
         { label: "Facilities rated High (physical)", value: `${high} of ${data.facilities.length}`, note: `${formatPct((high / data.facilities.length) * 100, 0)} · facility count basis`, ref: "29(c)" },
-        { label: "Scope 1 under CCTS", value: formatPct(ccts.pct), note: ccts.unknownCount ? `${ccts.unknownCount} unknown, left out` : "SASB EM-IS-110a.1", ref: "" },
+        { label: "Scope 1 under CCTS", value: ccts.pct === null ? "Not known" : formatPct(ccts.pct), note: ccts.unknownCount ? `${ccts.unknownCount} unknown, left out` : "SASB EM-IS-110a.1", ref: "" },
         { label: "SASB industry", value: data.company.sasb_industry_code ?? "Not set", note: data.company.sasb_industry_name ?? "", ref: "" },
     ];
 
@@ -410,7 +423,10 @@ function Metrics({ data }: { data: AssessmentDetail }) {
             {grid.length > 0 && (
                 <Card>
                     <CardHeader>
-                        <span className="text-[13px] font-semibold">Carbon cost grid</span>
+                        <span className="flex items-center gap-2 text-[13px] font-semibold">
+                            Carbon cost grid
+                            {grid[0].cells[0].missing > 0 && <PartialTag missing={grid[0].cells[0].missing} />}
+                        </span>
                         <span className="text-[11px] text-on-surface-variant">If emissions stay at today’s level · INR and % of revenue</span>
                     </CardHeader>
                     <div className="overflow-x-auto">

@@ -6,6 +6,7 @@ import { DASHBOARD_TABS } from "@/lib/dashboard/data";
 import type { DashboardTab } from "@/lib/dashboard/types";
 import { cn } from "@/lib/utils/cn";
 import { useSidebarStore } from "@/stores/sidebar-store";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { UserNavMenu } from "./UserNavMenu";
 
 type TopBarProps = {
@@ -53,19 +54,14 @@ export function TopBar({ activeTab, onTabChange }: TopBarProps) {
             </div>
 
             <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
+                    <NotificationBell />
                     <button
                         type="button"
-                        className="relative rounded-full p-2 pb-0 transition-colors hover:bg-surface-container-high cursor-pointer"
-                        aria-label="Notifications">
-                        <MaterialIcon name="notifications" className="text-on-surface-variant" />
-                        <span className="fab-pulse absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full bg-error" />
-                    </button>
-                    <button
-                        type="button"
-                        className="rounded-full p-2 pb-0 transition-colors hover:bg-surface-container-high cursor-pointer"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-full text-on-surface-variant transition-all duration-150 hover:bg-surface-container-high hover:text-primary hover:ring-1 hover:ring-outline-variant/60 active:scale-95 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                        title="Help & Documentation"
                         aria-label="Help">
-                        <MaterialIcon name="help_outline" className="text-on-surface-variant" />
+                        <MaterialIcon name="help_outline" size="lg" />
                     </button>
                 </div>
 

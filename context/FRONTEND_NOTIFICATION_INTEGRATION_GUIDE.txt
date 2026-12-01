@@ -1,0 +1,962 @@
+================================================================================
+GREENLEDGER ESG PLATFORM — FRONTEND NOTIFICATION INTEGRATION GUIDE (PRODUCTION)
+================================================================================
+Generated for: Frontend Engineering & Frontend AI Agent
+Backend Repo : GreenLedger-ESG-Server (FastAPI / Python 3.14 / PostgreSQL / SSE)
+Target Client: Web Application (React / Next.js / TypeScript - Tenant Portal & Admin Portal)
+Status       : Backend Notification System 100% Complete & Migrated (alembic head: f1a2b3c4d5e6)
+
+================================================================================
+TABLE OF CONTENTS
+================================================================================
+1. What Changed on the Backend (Complete Architecture & Module Overview)
+2. Standard API Response Wrapper & Error Handling Contract
+3. Authentication & Real-Time Native SSE Architecture (CRITICAL — Read Carefully)
+4. Exact Enums & Copy-Paste TypeScript Data Models / Schemas
+5. All 26 Notification Endpoints (13 Tenant + 13 Admin) with Full Request/Response Examples
+6. Hierarchical Notification Preferences Engine (Precedence, Quiet Hours, Security Locks)
+7. Complete 64-Event Catalog, Deep-Link `action_url` Routing Table & UI Presentation Rules
+8. Production Frontend Implementation Checklist & Edge-Case Handling
+
+================================================================================
+1. WHAT CHANGED ON THE BACKEND (COMPLETE OVERVIEW FOR FRONTEND CONTEXT)
+================================================================================
+The backend now includes a full multi-tenant In-App (Bell + Live SSE) & Email
+Notification System across 98 touched files (36 new files + 62 updated files).
+
+1.1 Core Capabilities Built on Backend:
+- Two completely isolated identity planes:
+  1) Tenant Portal Users -> endpoints under `/api/v1/tenant/notifications/*`
+     (strictly scoped by BOTH `tenant_id` AND `user_id`)
+  2) Platform Administrators -> endpoints under `/api/v1/admin/notifications/*`
+     (scoped to `recipient_type='administrator'` and `admin_id`, no tenant filter)
+- Persistence & History:
+  - 3 new PostgreSQL tables (`notifications`, `notification_preferences`,
+    `notification_deliveries`).
+  - Every persisted `notifications` row has an increasing monotonic `sequence_id`
+    (PostgreSQL `Identity` integer) used for SSE `id:` frames and gap-free
+    reconnection replay (`Last-Event-ID`).
+  - Retention defaults to 90 days (`notification_retention_days=90`).
+- Transactional Safety:
+  - Notifications are ONLY pushed to SSE clients and queued for Email AFTER the
+    PostgreSQL database transaction commits cleanly (`after_commit` hook). If an
+    API call fails or rolls back, zero phantom notifications are sent.
+- Real-Time Transport (Native FastAPI SSE):
+  - Uses standard HTTP Server-Sent Events (`EventSourceResponse` from FastAPI)
+    instead of WebSockets.
+  - DB connections are NOT held open while SSE streams sit idle: authentication and
+    `Last-Event-ID` replay finish inside a short-lived DB session BEFORE streaming starts.
+  - Multi-worker pub/sub supports In-Memory (single-process dev), PostgreSQL
+    `LISTEN/NOTIFY` (multi-worker AWS RDS at $0 extra infra), or Redis Pub/Sub.
+- Email & Digests:
+  - Immediate transactional HTML+Text emails AND scheduled digests (`hourly`,
+    `daily`, `weekly`) in the recipient's or tenant's configured IANA timezone.
+  - Failed immediate email deliveries retry with exponential backoff up to 5 attempts.
+- Workflow Instrumentation Across All ESG Modules (63 live event triggers + digest):
+  - Scope 1 Fuel & Scope 2 Electricity activities (submitted -> reviewers/admins;
+    admin auto-approved -> no reviewer spam; draft -> suppressed/no alert;
+    approved/rejected/amended/deleted -> actor/owner + facility head + auditors;
+    JSON bulk & Excel imports -> ONE summary notification per batch).
+  - Scope 3 Categories 1, 2, 3 (Fuel & Elec), 4 (Spend & Freight), 5 (Waste),
+    6/7 (Business Travel & Employee Commuting), 9 (Downstream Freight),
+    15 (Investments), and Scope 3 Supporting Documents — gated strictly by each
+    category's RBAC `FeatureKey` (`scope_3_cat1` .. `scope_3_cat15`) and user
+    custom permissions.
+  - Activity Documents & Reporting Periods (created, updated, locked -> all active
+    tenant users, archived, deleted).
+  - Team & Security (user created/invited/verified, role changed, custom RBAC
+    permissions diff, facility assignment, activated/deactivated, hard-deleted,
+    MFA enabled/disabled, password changed, 3+ / 5+ failed MFA brute-force alerts).
+    Deactivating or deleting a user ALSO pushes an immediate `session_revoked` SSE
+    control event to force-logout that active browser session.
+  - Tenant Onboarding & Org ESG Settings (registration verified -> Platform Admins;
+    approved -> new Tenant Owner; ESG consolidation/profile config changed ->
+    Tenant Admins & Auditors).
+  - Facilities, Meters, Sub-Units & Contacts (facility created/updated/decommissioned
+    -> decommission notifies ALL tenant users; meter created/decommissioned; sub-unit
+    decommissioned; facility contact updated).
+  - Climate Risk Assessments, Runs & Rulesets (physical/transition/scoring run
+    completed, submitted, reopened, approved, rating overridden/cleared, new version;
+    publishing a LIVE ruleset notifies Platform Admins AND ALL active tenant users).
+  - LWG Module (audit result with predicted medal & bottlenecks, Excel import
+    summary/warning on 0-row failure, evidence vault upload).
+  - CBAM Module (installation created/updated, source stream created/updated/deleted/
+    bulk-replaced).
+  - EIA Air Emissions (stack air emission disclosure saved).
+  - Custom Fuels (created/updated/deleted -> Tenant Admins & Auditors).
+  - BRSR Reports (Full SEBI PDF, Principle 6 PDF, and Consolidated Excel generation).
+  - Platform Catalog Emission Factor Deprecation (Fuel, Source-wide, Electricity Grid,
+    and Scope 3 Spend EF deprecations notify Platform Admins + all active Tenant Admins).
+
+================================================================================
+2. STANDARD API RESPONSE WRAPPER & ERROR HANDLING CONTRACT
+================================================================================
+Every REST JSON endpoint in GreenLedger wraps responses inside `APIResponse<T>`:
+
+```ts
+export interface APIError {
+  error_code: string;
+  detail: string | null;
+  validation: ValidationErrorItem[] | null;
+}
+
+export interface ValidationErrorItem {
+  location: string;
+  location_parts: (string | number)[];
+  position: number | null;
+  message: string;
+  type: string;
+  expected: string | null;
+  context: Record<string, unknown>;
+  body_snippet?: string;
+}
+
+export interface APIResponse<T = unknown> {
+  success: boolean;       // true when 200 <= status_code < 300
+  status_code: number;    // HTTP status code (e.g. 200, 201, 400, 401, 403, 404, 422)
+  message: string;
+  data: T | null;
+  error: APIError | null; // null on success
+  method: string;         // e.g. "GET", "POST", "PUT", "PATCH", "DELETE"
+  path: string;           // e.g. "/api/v1/tenant/notifications"
+  timestamp: string;      // ISO-8601 UTC timestamp
+}
+```
+
+Example Success JSON:
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Success",
+  "data": { ... },
+  "error": null,
+  "method": "GET",
+  "path": "/api/v1/tenant/notifications/unread-count",
+  "timestamp": "2026-11-30T13:15:00.123456Z"
+}
+```
+
+All Possible Error Codes Returned Across Notification Endpoints:
+- HTTP 400 Bad Request
+  - `NOTIFICATION_BROADCAST_INVALID`: Admin broadcast missing targeting (`target_all_tenants=false` with empty `tenant_ids`, or both supplied).
+  - `NOTIFICATION_ERROR` / `BAD_REQUEST`
+- HTTP 401 Unauthorized
+  - `AUTH_REQUIRED`: Missing or malformed `Authorization: Bearer <token>` header, or invalid JWT payload.
+  - `AUTH_TOKEN_EXPIRED`: Access JWT or DB auth session expired -> frontend should refresh token / redirect to login.
+  - `AUTH_SESSION_REVOKED`: User/admin session was revoked or user was deactivated/deleted -> frontend should clear tokens and redirect to login.
+  - `NOTIFICATION_STREAM_TICKET_INVALID`: `?ticket=...` on `/stream` is missing, expired (>30s default TTL), already consumed (single-use!), or belongs to a different user/admin/tenant plane -> frontend must request a fresh `POST /stream-ticket` before reconnecting.
+- HTTP 403 Forbidden
+  - `AUTH_PERMISSION_DENIED`:
+    * Inactive user or inactive tenant.
+    * Calling `GET /api/v1/tenant/notifications/{id}/deliveries` with any role other than `TENANT_OWNER` or `TENANT_ADMIN`.
+- HTTP 404 Not Found
+  - `NOTIFICATION_NOT_FOUND`: Notification UUID does not exist, is soft-deleted, or belongs to a different recipient/tenant.
+  - `TENANT_NOT_FOUND` (rare): Tenant associated with SSE principal missing.
+- HTTP 422 Unprocessable Content
+  - `VALIDATION_ERROR`: Pydantic query/body validation failed (`error.validation` lists exact invalid field paths).
+  - `NOTIFICATION_PREFERENCE_INVALID`: Invalid preference payload (e.g. only one of `quiet_hours_start` / `quiet_hours_end`, invalid IANA timezone string, empty `preferences` list, or >100 preference items).
+- HTTP 500 Internal Server Error
+  - `INTERNAL_SERVER_ERROR`: Unexpected server failure.
+
+NOTE ON `/stream` ERRORS:
+If authentication fails on `GET /stream` BEFORE the stream starts (e.g. expired/used ticket or revoked session), the server returns a normal HTTP 401/403 JSON `APIResponse` error (NOT an SSE stream). Because browser `EventSource` hides the HTTP status code on `onerror`, the frontend MUST mint a fresh ticket via `POST /stream-ticket` on reconnect and handle 401/403 there via its standard auth/refresh interceptor!
+
+================================================================================
+3. AUTHENTICATION & REAL-TIME NATIVE SSE ARCHITECTURE (CRITICAL)
+================================================================================
+Browser native `EventSource(url)` CANNOT send custom `Authorization: Bearer ...`
+HTTP headers, and putting long-lived 24-hour JWTs in URL query params leaks credentials
+into browser history/server logs. Therefore, the backend implements a 2-step handshake:
+
+3.1 Exact Connection Sequence
+-----------------------------
+Step 1: Obtain a single-use 30-second SSE stream ticket (authenticated POST):
+  - Tenant Portal: POST /api/v1/tenant/notifications/stream-ticket
+  - Admin Portal : POST /api/v1/admin/notifications/stream-ticket
+  Header: `Authorization: Bearer <access_token>`
+  Response `data`:
+  ```json
+  {
+    "ticket": "eyJhbGciOi... (or opaque token if Redis)",
+    "expires_in_seconds": 30,
+    "stream_path": "/api/v1/tenant/notifications/stream"
+  }
+  ```
+
+Step 2: Open native browser `EventSource` IMMEDIATELY (within 30 seconds, single-use):
+  - Initial connect:
+    `new EventSource(`${API_BASE_URL}${data.stream_path}?ticket=${encodeURIComponent(data.ticket)}` )`
+  - Reconnect after knowing at least one `sequence_id` (`lastEventId`):
+    `new EventSource(`${API_BASE_URL}${data.stream_path}?ticket=${encodeURIComponent(data.ticket)}&last_event_id=${lastSeenSeqId}` )`
+    *(Important: Pass `&last_event_id=` cleanly on URL when using a fresh `EventSource` URL with a new single-use `?ticket=`! If using a fetch-based SSE client such as `@microsoft/fetch-event-source`, you can either pass `Authorization: Bearer <token>` directly with `Last-Event-ID` header OR still use `?ticket=`.)*
+
+CORS Note:
+CORS middleware already allows your web origins (`localhost:3000`, `localhost:5173`, `greenledgeresg.com`, `admin.greenledgeresg.com`, `app.greenledgeresg.com`, `greenledger-client.vercel.app`, `*.vercel.app`, etc.) with `allow_credentials: true`.
+
+3.2 Exact SSE Frames Emitted Over `/stream`
+-------------------------------------------
+Every SSE data frame is UTF-8 JSON. Here are ALL possible SSE frames your listener
+MUST handle:
+
+FRAME 1 — `event: connected` (sent immediately on every stream open)
+  retry: 3000
+  data :
+  ```json
+  {
+    "status": "connected",
+    "unread_count": 4,
+    "recipient_type": "user",
+    "recipient_id": "2c8b2c0c-2222-4f9e-a111-111111111111"
+  }
+  ```
+  Frontend Action: Reconcile badge count with `unread_count`.
+
+FRAME 2 — `: ping` (SSE comment keepalive every 15.0 seconds when idle)
+  Native `EventSource` ignores SSE comments automatically (`onmessage`/named listeners do not fire), keeping load balancers and proxies from timing out the TCP connection.
+
+FRAME 3 — `event: notification` (live push OR missed-event replay on reconnect)
+  Normal Payload (standard size):
+  id: 142   <-- monotonic integer `sequence_id` (save `lastSeenSeqId = Math.max(lastSeenSeqId, Number(e.lastEventId || data.notification.sequence_id))`)
+  data:
+  ```json
+  {
+    "notification": {
+      "id": "9f63a8b2-1a2b-4c3d-9e8f-111111111111",
+      "sequence_id": 142,
+      "tenant_id": "55555555-1111-2222-3333-444444444444",
+      "recipient_type": "user",
+      "recipient_user_id": "2c8b2c0c-2222-4f9e-a111-111111111111",
+      "recipient_admin_id": null,
+      "actor": {
+        "type": "user",
+        "user_id": "77777777-1111-2222-3333-444444444444",
+        "admin_id": null,
+        "name": "Priya Verma",
+        "email": "priya@acme.com"
+      },
+      "event_type": "activity_submitted",
+      "category": "approval",
+      "severity": "action_required",
+      "module": "fuel_activity",
+      "title": "Fuel Activity Submitted for Verification",
+      "message": "Priya Verma submitted Fuel Activity 'Diesel - Boiler 1' for review.",
+      "resource_type": "fuel_activity",
+      "resource_id": "88888888-1111-2222-3333-444444444444",
+      "resource_identifier": "Diesel - Boiler 1",
+      "facility_id": "66666666-1111-2222-3333-444444444444",
+      "reporting_period_id": "99999999-1111-2222-3333-444444444444",
+      "action_url": "/activities/fuel/88888888-1111-2222-3333-444444444444",
+      "metadata_json": { "status": "SUBMITTED" },
+      "group_key": null,
+      "is_read": false,
+      "read_at": null,
+      "is_archived": false,
+      "archived_at": null,
+      "created_at": "2026-11-30T13:10:00Z"
+    },
+    "unread_count": 5
+  }
+  ```
+  CRITICAL EDGE CASE — Large Payload Pointer Fallback (Postgres >7500B NOTIFY cap):
+  If a notification has huge `metadata_json` and Postgres `LISTEN/NOTIFY` exceeds 7,500 bytes, `PostgresRealtimeBroker` shrinks the wire `data` to:
+  ```json
+  {
+    "sync_required": true,
+    "notification_id": "9f63a8b2-1a2b-4c3d-9e8f-111111111111",
+    "unread_count": 5
+  }
+  ```
+  Frontend Action for `event: notification`:
+  - First update badge if `typeof data.unread_count === "number"`.
+  - Check `if (data.sync_required)`:
+    Fetch `GET /{id}` (`notification_id`) or invalidate the inbox + unread-count React Query / TanStack Query cache!
+  - Otherwise prepend `data.notification` into inbox cache (deduplicated by `notification.id` or `sequence_id`) and optionally show a toast notification.
+
+FRAME 4 — `event: sync_required` (replay overflow when >100 events missed while offline)
+  data:
+  ```json
+  {
+    "reason": "replay_window_exceeded",
+    "unread_count": 128
+  }
+  ```
+  Frontend Action: Re-fetch `GET /unread-count` and page 1 of the inbox list (`GET /notifications`) so the user's UI stays completely synced.
+
+FRAME 5 — `event: session_revoked` (non-persistent security control signal)
+  Sent immediately after commit when an administrator deactivates or deletes the currently logged-in user!
+  id: 0 (not stored in inbox; notice `sequence_id: 0` in control envelope)
+  data:
+  ```json
+  {
+    "reason": "account_deactivated"
+  }
+  ```
+  (Possible `reason` values: `"account_deactivated"`, `"account_deleted"`)
+  Frontend Action: Close `EventSource` immediately, clear local/session tokens, display a modal/banner ("Your account access was deactivated/removed by an administrator"), and redirect to `/login`. Do NOT attempt to reconnect `EventSource` after `session_revoked`!
+
+================================================================================
+4. EXACT ENUMS & TYPESCRIPT DATA MODELS / SCHEMAS
+================================================================================
+Copy/paste these exact TypeScript definitions matching Python `(str, Enum)` values
+and Pydantic v2 schemas field-for-field:
+
+```ts
+export type NotificationRecipientType = "user" | "administrator";
+
+export type NotificationCategory =
+  | "activity"
+  | "approval"
+  | "security"
+  | "user_rbac"
+  | "reporting_period"
+  | "facility"
+  | "climate_risk"
+  | "lwg"
+  | "cbam"
+  | "brsr"
+  | "eia"
+  | "scope_3"
+  | "system"
+  | "digest";
+
+export type NotificationSeverity =
+  | "info"
+  | "success"
+  | "warning"
+  | "action_required"
+  | "critical";
+
+export type NotificationChannel = "in_app" | "email";
+
+export type NotificationDigestFrequency =
+  | "immediate"
+  | "hourly"
+  | "daily"
+  | "weekly"
+  | "none";
+
+export type NotificationDeliveryStatus =
+  | "pending"
+  | "processing"
+  | "sent"
+  | "failed"
+  | "skipped"
+  | "dead_letter";
+
+// Matches backend `UserRole` enum EXACTLY (note uppercase values!)
+export type UserRole =
+  | "TENANT_OWNER"
+  | "TENANT_ADMIN"
+  | "ESG_TEAM"
+  | "FACILITY_HEAD"
+  | "AUDITOR";
+
+export type NotificationEventType =
+  // Scope 1 & Scope 2 Activities
+  | "activity_submitted"
+  | "activity_created_approved"
+  | "activity_approved"
+  | "activity_rejected"
+  | "activity_amended"
+  | "activity_deleted"
+  | "activity_document_uploaded"
+  | "activity_document_deleted"
+  | "bulk_import_completed"
+  // Scope 3 Activities & Travel
+  | "scope3_activity_submitted"
+  | "scope3_activity_created_approved"
+  | "scope3_activity_verified"
+  | "scope3_activity_rejected"
+  | "scope3_activity_amended"
+  | "scope3_activity_deleted"
+  | "scope3_document_uploaded"
+  | "scope3_document_deleted"
+  // User Management & RBAC
+  | "user_created"
+  | "user_invited"
+  | "user_verified"
+  | "user_role_changed"
+  | "user_permissions_modified"
+  | "user_facility_assigned"
+  | "user_activated"
+  | "user_deactivated"
+  | "user_deleted"
+  // Account Security
+  | "user_mfa_enabled"
+  | "user_mfa_disabled"
+  | "user_password_changed"
+  | "user_security_alert"
+  // Reporting Periods
+  | "reporting_period_created"
+  | "reporting_period_updated"
+  | "reporting_period_locked"
+  | "reporting_period_archived"
+  | "reporting_period_deleted"
+  // Facilities, Sub-Units, Meters & Contacts
+  | "facility_created"
+  | "facility_updated"
+  | "facility_decommissioned"
+  | "meter_created"
+  | "meter_decommissioned"
+  | "sub_unit_decommissioned"
+  | "contact_updated"
+  // Climate Risk
+  | "climate_risk_run_completed"
+  | "climate_risk_submitted"
+  | "climate_risk_reopened"
+  | "climate_risk_approved"
+  | "climate_risk_rating_overridden"
+  | "climate_risk_rating_override_cleared"
+  | "climate_risk_version_created"
+  // LWG, CBAM, BRSR, EIA, Custom Fuels
+  | "lwg_audit_result_saved"
+  | "lwg_excel_imported"
+  | "lwg_evidence_uploaded"
+  | "cbam_installation_saved"
+  | "cbam_source_stream_updated"
+  | "brsr_report_generated"
+  | "eia_disclosure_saved"
+  | "custom_fuel_changed"
+  // Tenant Lifecycle & Platform Administration
+  | "tenant_registration_submitted"
+  | "tenant_registration_approved"
+  | "tenant_esg_config_updated"
+  | "platform_ruleset_published"
+  | "emission_factor_deprecated"
+  | "platform_announcement"
+  | "digest_summary";
+
+export interface NotificationActorSummary {
+  type: "user" | "administrator" | "system" | string;
+  user_id: string | null;
+  admin_id: string | null;
+  name: string | null;
+  email: string | null;
+}
+
+export interface NotificationResponse {
+  id: string;
+  sequence_id: number;
+  tenant_id: string | null;
+  recipient_type: NotificationRecipientType;
+  recipient_user_id: string | null;
+  recipient_admin_id: string | null;
+  actor: NotificationActorSummary;
+  event_type: NotificationEventType;
+  category: NotificationCategory;
+  severity: NotificationSeverity;
+  module: string | null;
+  title: string;
+  message: string;
+  resource_type: string | null;
+  resource_id: string | null;
+  resource_identifier: string | null;
+  facility_id: string | null;
+  reporting_period_id: string | null;
+  action_url: string | null;
+  metadata_json: Record<string, unknown> | null;
+  group_key: string | null;
+  is_read: boolean;
+  read_at: string | null;
+  is_archived: boolean;
+  archived_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationPaginationMeta {
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface NotificationListResponse {
+  items: NotificationResponse[];
+  pagination: NotificationPaginationMeta;
+  unread_count: number;
+}
+
+export interface NotificationUnreadCountResponse {
+  total_unread: number;
+  by_category: Record<string, number>;
+  by_severity: Record<string, number>;
+}
+
+export interface NotificationStreamTicketResponse {
+  ticket: string;
+  expires_in_seconds: number;
+  stream_path: string;
+}
+
+export interface NotificationStreamPayload {
+  notification: NotificationResponse;
+  unread_count: number | null;
+}
+
+export interface NotificationPreferenceUpsertItem {
+  category?: NotificationCategory | null;      // null = global rule or event override
+  event_type?: NotificationEventType | null;   // non-null = event override (backend normalizes category=null)
+  in_app_enabled: boolean;                     // default true
+  email_enabled: boolean;                      // default true
+  digest_frequency: NotificationDigestFrequency; // default "immediate"
+  muted_until?: string | null;                 // ISO-8601 UTC datetime or null
+  quiet_hours_start?: string | null;           // "HH:MM:SS" or "HH:MM" (must pair with quiet_hours_end)
+  quiet_hours_end?: string | null;             // "HH:MM:SS" or "HH:MM" (must pair with quiet_hours_start)
+  timezone?: string | null;                    // IANA timezone e.g. "Asia/Kolkata"
+}
+
+export interface NotificationPreferenceBulkUpdateRequest {
+  preferences: NotificationPreferenceUpsertItem[]; // min 1, max 100
+}
+
+export interface NotificationPreferenceResponse {
+  id: string;
+  owner_type: NotificationRecipientType;
+  category: NotificationCategory | null;
+  event_type: NotificationEventType | null;
+  in_app_enabled: boolean;
+  email_enabled: boolean;
+  digest_frequency: NotificationDigestFrequency;
+  muted_until: string | null;
+  quiet_hours_start: string | null;
+  quiet_hours_end: string | null;
+  timezone: string | null;
+  updated_at: string;
+}
+
+export interface NotificationEffectivePreferenceItem {
+  event_type: NotificationEventType;
+  category: NotificationCategory;
+  in_app_enabled: boolean;
+  email_enabled: boolean;
+  digest_frequency: NotificationDigestFrequency;
+  muted_until: string | null;
+  source_scope: "event" | "category" | "global" | "catalog_default";
+}
+
+export interface NotificationEffectivePreferencesResponse {
+  stored_rules: NotificationPreferenceResponse[];
+  effective_by_event: NotificationEffectivePreferenceItem[];
+}
+
+export interface NotificationDeliveryResponse {
+  id: string;
+  notification_id: string;
+  tenant_id: string | null;
+  channel: NotificationChannel;
+  recipient_address: string | null;
+  status: NotificationDeliveryStatus;
+  digest_frequency: NotificationDigestFrequency;
+  digest_sent_at: string | null;
+  attempt_count: number;
+  max_attempts: number;
+  next_retry_at: string | null;
+  last_attempted_at: string | null;
+  delivered_at: string | null;
+  last_error: string | null;
+  provider_response: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationMarkAllReadRequest {
+  category?: NotificationCategory | null;
+  before?: string | null; // ISO-8601 datetime cutoff
+}
+
+export interface PlatformBroadcastRequest {
+  title: string;                              // min 3, max 255, non-blank
+  message: string;                            // min 5, max 5000, non-blank
+  severity?: NotificationSeverity;            // default "info"
+  category?: NotificationCategory;            // default "system"
+  action_url?: string | null;                 // max 500
+  target_all_tenants?: boolean;               // default false (mutually exclusive with non-empty tenant_ids)
+  tenant_ids?: string[];                      // UUID[]
+  roles?: UserRole[];                         // empty [] = all roles
+  send_email?: boolean;                       // default false
+}
+```
+
+================================================================================
+5. ALL 26 NOTIFICATION ENDPOINTS (13 TENANT + 13 ADMIN)
+================================================================================
+Base API prefix: `/api/v1` (so full paths are `/api/v1/tenant/notifications...`
+and `/api/v1/admin/notifications...`).
+All REST endpoints require `Authorization: Bearer <access_token>`.
+
+--------------------------------------------------------------------------------
+5A. TENANT USER ENDPOINTS (`/api/v1/tenant/notifications`) — 13 Endpoints
+--------------------------------------------------------------------------------
+Auth Guard: Valid active User JWT + active Tenant (`get_current_user` + `get_current_tenant`).
+Every query/mutation is automatically scoped to `(user_id, tenant_id)`.
+
+1) POST /api/v1/tenant/notifications/stream-ticket
+   Purpose : Mint a 30-second single-use ticket for browser EventSource SSE.
+   Body    : None
+   200 OK `data`:
+     {
+       "ticket": "eyJhbGciOiJIUzI1NiIs...",
+       "expires_in_seconds": 30,
+       "stream_path": "/api/v1/tenant/notifications/stream"
+     }
+   Errors  : 401 (`AUTH_REQUIRED`, `AUTH_TOKEN_EXPIRED`, `AUTH_SESSION_REVOKED`), 403 (`AUTH_PERMISSION_DENIED`)
+
+2) GET /api/v1/tenant/notifications/stream
+   Purpose : Open native SSE live stream (`text/event-stream`).
+   Query Params:
+     - `ticket` (optional string): Single-use ticket from `POST /stream-ticket`.
+     - `last_event_id` (optional int >= 0): Last received `sequence_id` to replay missed events (max 100, else emits `sync_required`). Header `Last-Event-ID` also works and takes precedence if both are sent.
+   Auth    : Either `?ticket=...` OR `Authorization: Bearer <token>`.
+   Response: Infinite SSE stream (`connected`, `notification`, `sync_required`, `session_revoked`, `: ping`).
+   Errors  : 401 (`NOTIFICATION_STREAM_TICKET_INVALID`, `AUTH_REQUIRED`, `AUTH_TOKEN_EXPIRED`, `AUTH_SESSION_REVOKED`), 403 (`AUTH_PERMISSION_DENIED`), 404 (`TENANT_NOT_FOUND`).
+
+3) GET /api/v1/tenant/notifications
+   Purpose : Fetch paginated notification inbox for bell dropdown & full notifications page (ordered newest-first by `created_at DESC, sequence_id DESC`).
+   Query Params (all optional):
+     - `is_read` (`boolean`): filter read (`true`) or unread (`false`)
+     - `is_archived` (`boolean`, default `false`): archived tab uses `true`
+     - `category` (`NotificationCategory`)
+     - `severity` (`NotificationSeverity`)
+     - `event_type` (`NotificationEventType`)
+     - `facility_id` (`UUID`)
+     - `search` (`string`, max 200 chars): case-insensitive substring search in title/message/resource_identifier
+     - `from_date` (`ISO-8601 datetime`)
+     - `to_date` (`ISO-8601 datetime`)
+     - `page` (`int >= 1`, default `1`)
+     - `page_size` (`int 1..100`, default `25`)
+   200 OK `data`: `NotificationListResponse` (`{ items, pagination, unread_count }`)
+   Errors  : 401, 403, 422 (`VALIDATION_ERROR`)
+
+4) GET /api/v1/tenant/notifications/unread-count
+   Purpose : Fetch fast unread totals plus category and severity counts (for badge & tab pills).
+   200 OK `data`:
+     {
+       "total_unread": 6,
+       "by_category": { "approval": 4, "security": 2 },
+       "by_severity": { "action_required": 4, "critical": 1, "warning": 1 }
+     }
+   Errors  : 401, 403
+
+5) GET /api/v1/tenant/notifications/{notification_id}
+   Purpose : Fetch full detail of a single notification owned by the user.
+   200 OK `data`: `NotificationResponse`
+   Errors  : 401, 403, 404 (`NOTIFICATION_NOT_FOUND`), 422
+
+6) PATCH /api/v1/tenant/notifications/{notification_id}/read
+   Purpose : Mark a single notification as read (sets `is_read=true`, `read_at=UTC now`).
+   Body    : None
+   200 OK `data`: updated `NotificationResponse` (message: `"Notification marked as read"`)
+   Errors  : 401, 403, 404 (`NOTIFICATION_NOT_FOUND`), 422
+
+7) PATCH /api/v1/tenant/notifications/{notification_id}/unread
+   Purpose : Mark a single notification as unread (`is_read=false`, `read_at=null`).
+   Body    : None
+   200 OK `data`: updated `NotificationResponse` (message: `"Notification marked as unread"`)
+   Errors  : 401, 403, 404 (`NOTIFICATION_NOT_FOUND`), 422
+
+8) POST /api/v1/tenant/notifications/mark-all-read
+   Purpose : Mark all unread notifications (optionally filtered by category and/or timestamp) read.
+   Body (optional JSON, `{}` allowed):
+     {
+       "category": "approval",
+       "before": "2026-11-30T13:15:00Z"
+     }
+   *(Note: `extra="forbid"` — unknown keys cause 422!)*
+   200 OK `data`: `{ "updated_count": 5 }` (message: `"All matching notifications marked as read"`)
+   Errors  : 401, 403, 422 (`VALIDATION_ERROR`)
+
+9) PATCH /api/v1/tenant/notifications/{notification_id}/archive
+   Purpose : Archive a notification (moves out of active `is_archived=false` inbox and automatically marks it read).
+   Body    : None
+   200 OK `data`: updated `NotificationResponse` (message: `"Notification archived"`)
+   Errors  : 401, 403, 404 (`NOTIFICATION_NOT_FOUND`), 422
+
+10) DELETE /api/v1/tenant/notifications/{notification_id}
+    Purpose : Soft-delete one notification owned by the user.
+    200 OK `data`: `null` (message: `"Notification deleted"`)
+    Errors  : 401, 403, 404 (`NOTIFICATION_NOT_FOUND`), 422
+
+11) GET /api/v1/tenant/notifications/preferences
+    Purpose : Get user's stored rules + computed effective preference for all 64 event types.
+    200 OK `data`: `NotificationEffectivePreferencesResponse` (`{ stored_rules, effective_by_event }`)
+    Errors  : 401, 403
+
+12) PUT /api/v1/tenant/notifications/preferences
+    Purpose : Batch upsert global default, category defaults, and/or per-event overrides.
+    Body (`NotificationPreferenceBulkUpdateRequest`, `extra="forbid"`):
+      {
+        "preferences": [
+          {
+            "category": null,
+            "event_type": null,
+            "in_app_enabled": true,
+            "email_enabled": true,
+            "digest_frequency": "daily",
+            "muted_until": null,
+            "quiet_hours_start": "22:00:00",
+            "quiet_hours_end": "07:00:00",
+            "timezone": "Asia/Kolkata"
+          },
+          {
+            "category": "approval",
+            "event_type": null,
+            "in_app_enabled": true,
+            "email_enabled": true,
+            "digest_frequency": "immediate",
+            "muted_until": null,
+            "quiet_hours_start": null,
+            "quiet_hours_end": null,
+            "timezone": null
+          }
+        ]
+      }
+    Validation rules (422 if violated):
+      - `preferences`: length `1..100`.
+      - `quiet_hours_start` and `quiet_hours_end` MUST both be null or both set.
+      - `timezone`: must be valid IANA name (e.g. `"Asia/Kolkata"`, `"America/New_York"`, `"UTC"`).
+      - No unknown extra JSON fields (`extra="forbid"`).
+    200 OK `data`: `NotificationEffectivePreferencesResponse` (message: `"Notification preferences updated"`)
+    Errors  : 401, 403, 422 (`VALIDATION_ERROR`, `NOTIFICATION_PREFERENCE_INVALID`)
+
+13) GET /api/v1/tenant/notifications/{notification_id}/deliveries
+    Purpose : Admin-only audit ledger showing in-app/email delivery attempts, retry status, and error info.
+    Role Guard: STRICTLY `TENANT_OWNER` or `TENANT_ADMIN`! Any other role receives 403 `AUTH_PERMISSION_DENIED`.
+    200 OK `data`: `NotificationDeliveryResponse[]`
+    Errors  : 401, 403 (`AUTH_PERMISSION_DENIED`), 404 (`NOTIFICATION_NOT_FOUND`), 422
+
+--------------------------------------------------------------------------------
+5B. PLATFORM ADMINISTRATOR ENDPOINTS (`/api/v1/admin/notifications`) — 13 Endpoints
+--------------------------------------------------------------------------------
+Auth Guard: Valid active Platform Administrator JWT (`get_current_administrator`).
+
+1) POST /api/v1/admin/notifications/stream-ticket
+   -> Same as Tenant, returns `stream_path: "/api/v1/admin/notifications/stream"`.
+
+2) GET /api/v1/admin/notifications/stream
+   -> Same SSE protocol (`connected`, `notification`, `sync_required`, `: ping`) scoped to `administrator`.
+
+3) POST /api/v1/admin/notifications/broadcast   [HTTP 201 Created]
+   Purpose : Platform Admin sends an announcement to selected tenants/roles or ALL active tenants.
+   Body (`PlatformBroadcastRequest`, `extra="forbid"`):
+     {
+       "title": "Scheduled Maintenance Window",
+       "message": "GreenLedger will undergo a database upgrade Sunday 02:00-02:30 UTC.",
+       "severity": "warning",
+       "category": "system",
+       "action_url": "/notifications",
+       "target_all_tenants": true,
+       "tenant_ids": [],
+       "roles": [],
+       "send_email": true
+     }
+   Targeting rules (422 if violated):
+     - Either `target_all_tenants=true` (with `tenant_ids: []`) OR `target_all_tenants=false` with non-empty `tenant_ids` — NEVER both, NEVER neither.
+     - `roles`: `[]` targets every active user in those tenants; or filter e.g. `["TENANT_OWNER", "TENANT_ADMIN"]`.
+     - `title`: 3..255 non-blank chars. `message`: 5..5000 non-blank chars.
+   201 Created `data`:
+     {
+       "tenants_targeted": 14,
+       "notifications_created": 82
+     }
+   Errors  : 400 (`NOTIFICATION_BROADCAST_INVALID`), 401, 403, 422 (`VALIDATION_ERROR`)
+
+4) GET /api/v1/admin/notifications
+   -> Same query filters (`is_read`, `is_archived`, `category`, `severity`, `event_type`, `facility_id`, `search`, `from_date`, `to_date`, `page`, `page_size`) -> `NotificationListResponse`.
+
+5) GET /api/v1/admin/notifications/unread-count
+   -> Returns `NotificationUnreadCountResponse`.
+
+6) GET /api/v1/admin/notifications/{notification_id}
+   -> Returns `NotificationResponse`. (404 if not owned by this admin)
+
+7) PATCH /api/v1/admin/notifications/{notification_id}/read
+   -> Marks read -> `NotificationResponse`.
+
+8) PATCH /api/v1/admin/notifications/{notification_id}/unread
+   -> Marks unread -> `NotificationResponse`.
+
+9) POST /api/v1/admin/notifications/mark-all-read
+   -> Marks matching admin inbox notifications read -> `{ "updated_count": N }`.
+
+10) PATCH /api/v1/admin/notifications/{notification_id}/archive
+    -> Archives admin notification -> `NotificationResponse`.
+
+11) DELETE /api/v1/admin/notifications/{notification_id}
+    -> Soft-deletes admin notification -> `data: null`.
+
+12) GET /api/v1/admin/notifications/preferences
+    -> Returns `NotificationEffectivePreferencesResponse` (timezone defaults to `"UTC"` if unset).
+
+13) PUT /api/v1/admin/notifications/preferences
+    -> Batch upserts admin preferences -> `NotificationEffectivePreferencesResponse`.
+
+*(Note: Admin router intentionally does not expose `/{notification_id}/deliveries`; only tenant owner/admin has that endpoint.)*
+
+================================================================================
+6. HIERARCHICAL PREFERENCES ENGINE (WHAT TO EXPLAIN & RENDER IN SETTINGS UI)
+================================================================================
+How the backend evaluates every notification:
+- Strict precedence:
+    `Event Rule` (`event_type` set, `category` null)
+      > `Category Rule` (`category` set, `event_type` null)
+        > `Global Rule` (`category` null, `event_type` null)
+          > `Catalog Default` (`source_scope = "catalog_default"`)
+- Notice `effective_by_event` tells the UI BOTH the effective state AND
+  `source_scope` (`"event" | "category" | "global" | "catalog_default"`), so the UI
+  can show e.g. "(Inherited from Approval)" or "(Custom override)"!
+- Security Lock Rules (`is_security_critical = true`):
+  The following 6 events ALWAYS force `in_app_enabled = true`, immediate delivery
+  on default email channels, AND ignore quiet hours & snooze:
+    - `user_deactivated`
+    - `user_deleted`
+    - `user_mfa_enabled`
+    - `user_mfa_disabled`
+    - `user_password_changed`
+    - `user_security_alert`
+  Additionally, `user_role_changed` and `user_permissions_modified` set
+  `bypass_quiet_hours = true` (so real-time/email RBAC alerts still fire even
+  during quiet hours/snooze).
+  UI UX Recommendation: Show a lock icon / tooltip ("Security critical — cannot be disabled") on those toggles using a constant set on the frontend!
+- Email & Digest coupling:
+  - Setting `digest_frequency = "none"` disables email delivery.
+  - Setting `email_enabled = false` forces `digest_frequency = "none"`.
+  - Setting `quiet_hours_start` + `quiet_hours_end` supports overnight windows (e.g.
+    `22:00:00` to `07:00:00`) in the user's or tenant's IANA `timezone`. During
+    quiet hours or an active `muted_until` snooze:
+    * Non-security notifications STILL save into the DB inbox (user sees them when opening the bell),
+    * Real-time SSE toast push is suppressed, and
+    * Immediate emails are suppressed (non-security digest emails remain batched on schedule).
+
+================================================================================
+7. COMPLETE 64-EVENT CATALOG & DEEP-LINK `action_url` ROUTING TABLE
+================================================================================
+Every notification carries `action_url` (relative frontend path). IMPORTANT:
+Some services supply more specific paths at runtime (listed under "Runtime Path
+Sent by Service"), while others use the Catalog Template. Frontend router logic
+should ensure ALL listed routes (or smart redirects/drawers) resolve cleanly!
+
+LEGEND: Event | Category | Default Severity | Default Channels | `action_url` Sent by Backend
+
+--- SCOPE 1 & 2 ACTIVITIES & DOCUMENTS ---
+1.  activity_submitted          | approval | action_required | in_app,email | /activities/fuel/{id} or /activities/electricity/{id}
+2.  activity_created_approved   | activity | success         | in_app       | /activities/fuel/{id} or /activities/electricity/{id}
+3.  activity_approved           | approval | success         | in_app,email | /activities/fuel/{id} or /activities/electricity/{id}
+4.  activity_rejected           | approval | action_required | in_app,email | /activities/fuel/{id} or /activities/electricity/{id}
+5.  activity_amended            | activity | warning         | in_app,email | /activities/fuel/{id} or /activities/electricity/{id}
+6.  activity_deleted            | activity | warning         | in_app       | /activities/fuel or /activities/electricity
+7.  activity_document_uploaded  | activity | info            | in_app       | /activities/fuel/{activity_id} or /activities/electricity/{activity_id}
+8.  activity_document_deleted   | activity | warning         | in_app       | /activities/fuel/{activity_id} or /activities/electricity/{activity_id}
+9.  bulk_import_completed       | activity | success*        | in_app,email | /activities/fuel or /activities/electricity
+    (*Note: bulk_import_completed overrides severity to "warning" if 0 imported & failed > 0!)
+
+--- SCOPE 3 (CATEGORIES 1, 2, 3, 4, 5, 6/7 TRAVEL, 9, 15) & DOCUMENTS ---
+*Notice Cat 1..5, 9, 15 emit `/scope-3/{row_id}` by default (check `module` / `metadata_json` e.g. `module="scope_3_cat5_waste"` to route straight to `/scope-3/cat-5` etc. if your SPA nests Scope 3 tabs by category!).*
+10. scope3_activity_submitted         | scope_3 | action_required | in_app,email | /scope-3/{id}  (Travel: /scope-3/travel/{id})
+11. scope3_activity_created_approved  | scope_3 | success         | in_app       | /scope-3/{id}  (Travel: /scope-3/travel/{id})
+12. scope3_activity_verified          | scope_3 | success         | in_app,email | /scope-3/{id}  (Travel: /scope-3/travel/{id})
+13. scope3_activity_rejected          | scope_3 | action_required | in_app,email | /scope-3/{id}  (Travel: /scope-3/travel/{id})
+14. scope3_activity_amended           | scope_3 | warning         | in_app,email | /scope-3/{id}
+15. scope3_activity_deleted           | scope_3 | warning         | in_app       | /scope-3/{id}  (Travel delete: /scope-3/travel)
+16. scope3_document_uploaded          | scope_3 | info            | in_app       | /scope-3/{category}  (e.g. /scope-3/category_15)
+17. scope3_document_deleted           | scope_3 | warning         | in_app       | /scope-3/{category}
+
+--- TEAM, USER MANAGEMENT & RBAC ---
+18. user_created              | user_rbac | info    | in_app,email | /team
+19. user_invited              | user_rbac | info    | in_app       | /team
+20. user_verified             | user_rbac | success | in_app,email | /team
+21. user_role_changed         | user_rbac | warning | in_app,email | /team  (bypass_quiet_hours=true)
+22. user_permissions_modified | user_rbac | warning | in_app,email | /team  (bypass_quiet_hours=true; metadata_json has `changes` diff)
+23. user_facility_assigned    | user_rbac | info    | in_app,email | /team
+24. user_activated            | user_rbac | success | in_app,email | /team
+25. user_deactivated          | security  | critical| in_app,email | /team  (security_critical; also fires SSE `session_revoked`)
+26. user_deleted              | security  | critical| in_app,email | /team  (security_critical; also fires SSE `session_revoked`)
+
+--- ACCOUNT SECURITY ---
+27. user_mfa_enabled      | security | success  | in_app,email | /settings/security  (security_critical)
+28. user_mfa_disabled     | security | warning  | in_app,email | /settings/security  (security_critical)
+29. user_password_changed | security | warning  | in_app,email | /settings/security  (security_critical)
+30. user_security_alert   | security | critical | in_app,email | /settings/security  (security_critical — 3+ failed MFA, 5-attempt lockout)
+
+--- REPORTING PERIODS ---
+31. reporting_period_created  | reporting_period | info    | in_app       | /reporting-periods/{id}
+32. reporting_period_updated  | reporting_period | info    | in_app       | /reporting-periods/{id}
+33. reporting_period_locked   | reporting_period | warning | in_app,email | /reporting-periods/{id}
+34. reporting_period_archived | reporting_period | info    | in_app,email | /reporting-periods/{id}
+35. reporting_period_deleted  | reporting_period | warning | in_app       | /reporting-periods
+
+--- FACILITIES, METERS, SUB-UNITS & CONTACTS ---
+36. facility_created        | facility | success | in_app       | /facilities/{facility_id}
+37. facility_updated        | facility | info    | in_app       | /facilities/{facility_id}
+38. facility_decommissioned | facility | warning | in_app,email | /facilities/{facility_id} (broadcast to all tenant users)
+39. meter_created           | facility | info    | in_app       | /facilities/{facility_id}
+40. meter_decommissioned    | facility | warning | in_app       | /facilities/{facility_id}
+41. sub_unit_decommissioned | facility | warning | in_app       | /facilities/{facility_id}
+42. contact_updated         | facility | info    | in_app       | /facilities/{facility_id}
+
+--- CLIMATE RISK ---
+43. climate_risk_run_completed           | climate_risk | success         | in_app       | /climate-risk/{assessment_id}
+44. climate_risk_submitted               | climate_risk | action_required | in_app,email | /climate-risk/{assessment_id}
+45. climate_risk_reopened                | climate_risk | warning         | in_app,email | /climate-risk/{assessment_id}
+46. climate_risk_approved                | climate_risk | success         | in_app,email | /climate-risk/{assessment_id}
+47. climate_risk_rating_overridden       | climate_risk | warning         | in_app,email | /climate-risk/{assessment_id}
+48. climate_risk_rating_override_cleared | climate_risk | info            | in_app       | /climate-risk/{assessment_id}
+49. climate_risk_version_created         | climate_risk | info            | in_app       | /climate-risk/{assessment_id}
+
+--- LWG, CBAM, BRSR, EIA, CUSTOM FUELS ---
+50. lwg_audit_result_saved     | lwg      | success | in_app,email | /lwg/{audit_result_id} (metadata_json has `overall_medal` & `holding_down_sections`)
+51. lwg_excel_imported         | lwg      | success*| in_app,email | /lwg/{profile_id} (*"warning" severity if 0 imported & failed > 0)
+52. lwg_evidence_uploaded      | lwg      | info    | in_app       | /lwg
+53. cbam_installation_saved    | cbam     | info    | in_app       | /cbam/installations/{installation_id}
+54. cbam_source_stream_updated | cbam     | info    | in_app       | /cbam
+55. brsr_report_generated      | brsr     | success | in_app,email | /reports/brsr  (metadata_json.report_kind = full_sebi_brsr_pdf / principle_6_pdf / consolidated_excel)
+56. eia_disclosure_saved       | eia      | info    | in_app       | /eia/{eia_record_id}
+57. custom_fuel_changed        | activity | warning | in_app,email | /emission-factors/custom-fuels
+
+--- TENANT LIFECYCLE, PLATFORM UPDATES & SYSTEM ---
+58. tenant_registration_submitted | system       | action_required | in_app,email | /admin/registrations/{request_id}  (Admin Portal)
+59. tenant_registration_approved  | system       | success         | in_app,email | /onboarding
+60. tenant_esg_config_updated     | system       | warning         | in_app,email | /settings/organization
+61. platform_ruleset_published    | climate_risk | warning         | in_app,email | Admin: /admin/climate-risk/rulesets | Tenant: /climate-risk
+62. emission_factor_deprecated    | system       | warning         | in_app,email | Admin: /admin/emission-factors      | Tenant: /emission-factors
+63. platform_announcement         | system       | info            | in_app       | /notifications (or admin custom `action_url`)
+64. digest_summary                | digest       | info            | email        | /notifications (email-only batch digest)
+
+Note on Deep Links (`action_url`):
+Always handle `notification.action_url` safely:
+- If `action_url` matches a known internal route in your React/Next router, navigate directly (for Scope 3, you can also inspect `notification.module` e.g. `"scope_3_cat5_waste"` + `notification.resource_id` to highlight the right Scope 3 category tab if your frontend splits `/scope-3` by category).
+- Always fall back gracefully if a resource was later deleted (show toast "Record no longer exists" or navigate to the parent list view).
+
+================================================================================
+8. PRODUCTION FRONTEND IMPLEMENTATION CHECKLIST & EDGE CASES
+================================================================================
+1. Notification Bell + Live SSE Provider (Wrap Authenticated Shell):
+   - Start ONLY after user/admin session is authenticated (`access_token` exists).
+   - Fetch initial `GET /unread-count` and page 1 (`page=1&page_size=15&is_archived=false`).
+   - Call `POST /stream-ticket` -> connect `EventSource` -> track `lastSeenSeqId`.
+   - Reconnect with Exponential Backoff (`1s -> 2s -> 5s -> 15s -> 30s`, jittered) whenever `EventSource.onerror` fires, ALWAYS minting a fresh single-use `?ticket=` first (never reuse a spent ticket!).
+   - Stop cleanly on logout, unmount, or when receiving `event: session_revoked`.
+
+2. Deduplication & State Consistency:
+   - Store items keyed/deduped by `id` (UUID) or `sequence_id` because reconnect replay can overlap an in-flight push by a fraction of a second (backend already dedupes `seen_seq_ids` per connection, but REST list + SSE push overlap is handled cleanly if frontend dedupes by `id`).
+   - Trust `unread_count` from SSE frames (`connected`, `notification`, `sync_required`) and REST mutations (`mark-all-read`, `mark read/unread`, `archive`, `delete`).
+
+3. Two Separate Portals:
+   - Use `/api/v1/tenant/notifications/*` in the Tenant App.
+   - Use `/api/v1/admin/notifications/*` in the Platform Admin Console (which also gets the "Send Platform Broadcast" modal backed by `POST /api/v1/admin/notifications/broadcast`).
+
+4. Delivery Audit Drawer (Tenant Admin / Owner Only):
+   - Only render the "View Delivery Log" button when `currentUser.role === "TENANT_OWNER" || currentUser.role === "TENANT_ADMIN"`, calling `GET /api/v1/tenant/notifications/{id}/deliveries`.
+
+5. Toast Severity Mapping:
+   - `critical`        -> Persistent / prominent red error toast (`duration: Infinity` or 10s, dismissible)
+   - `action_required` -> Amber/orange interactive action toast ("Review" CTA linking to `action_url`)
+   - `warning`         -> Amber toast
+   - `success`         -> Green toast
+   - `info`            -> Neutral info toast
+
+6. Preference Settings Page (`/settings/notifications` & Admin counterpart):
+   - Fetch `GET /preferences` on mount -> populate Global settings card, per-Category matrix (`in_app_enabled`, `email_enabled`, `digest_frequency`), Timezone dropdown (IANA tz), Quiet Hours time inputs (`HH:MM:00`), Snooze button (`muted_until`), and advanced Per-Event table powered by `effective_by_event`.
+   - Disable opt-out switches on the 6 security-critical events (`user_deactivated`, `user_deleted`, `user_mfa_enabled`, `user_mfa_disabled`, `user_password_changed`, `user_security_alert`).
+   - Send ONLY valid keys on `PUT /preferences` (`extra="forbid"` rejects unexpected fields with 422).
+================================================================================

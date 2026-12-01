@@ -191,6 +191,15 @@
     border-radius: 10px;
 }
 
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+
 .chart-grid-bg {
     background-image:
         linear-gradient(var(--gl-chart-grid) 1px, transparent 1px),

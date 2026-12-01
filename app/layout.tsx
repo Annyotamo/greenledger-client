@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import QueryProvider from "@/components/providers/QueryProvider";
+import { NotificationProvider } from "@/components/providers/NotificationProvider";
 import "@material-symbols/font-400/outlined.css";
 
 import CookieConsentOverlay from "@/components/ui/CookieConsentOverlay";
@@ -48,8 +49,10 @@ export default function RootLayout({
             suppressHydrationWarning>
             <body className="flex min-h-screen flex-col overflow-x-hidden font-sans text-on-surface">
                 <QueryProvider>
-                    {children}
-                    <CookieConsentOverlay />
+                    <NotificationProvider>
+                        {children}
+                        <CookieConsentOverlay />
+                    </NotificationProvider>
                 </QueryProvider>
             </body>
         </html>

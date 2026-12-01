@@ -19,6 +19,8 @@ const PROTECTED_PREFIXES = [
     "/scope-3",
     "/initializing",
     "/risk-assessment",
+    "/notifications",
+    "/settings",
 ];
 
 // Auth routes that authenticated users shouldn't access

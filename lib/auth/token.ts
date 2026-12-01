@@ -25,6 +25,7 @@ export function setAuthToken(token: string): void {
     localStorage.setItem(AUTH_STORAGE_KEY, token);
     const secure = window.location.protocol === "https:" ? "; Secure" : "";
     document.cookie = `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=86400; SameSite=Lax${secure}`;
+    window.dispatchEvent(new Event("app:auth-changed"));
 }
 
 export function getAuthToken(): string | null {
@@ -47,4 +48,5 @@ export function clearAuthToken(): void {
     const secure = window.location.protocol === "https:" ? "; Secure" : "";
     document.cookie = `${AUTH_COOKIE_NAME}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; SameSite=Lax${secure}`;
     document.cookie = `${AUTH_COOKIE_NAME}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; SameSite=Lax`;
+    window.dispatchEvent(new Event("app:auth-changed"));
 }

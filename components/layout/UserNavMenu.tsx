@@ -187,6 +187,18 @@ export function UserNavMenu() {
                                     <p className="text-[11px] text-on-surface-variant">Fiscal cycles & statutory years</p>
                                 </div>
                             </Link>
+
+                            {/* 5. Notification Preferences */}
+                            <Link
+                                href="/settings/notifications"
+                                onClick={() => setIsOpen(false)}
+                                className="flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high">
+                                <MaterialIcon name="notifications_active" size="sm" className="text-on-surface-variant" />
+                                <div>
+                                    <p className="font-semibold text-primary">Notification Settings</p>
+                                    <p className="text-[11px] text-on-surface-variant">In-app, email digests & quiet hours</p>
+                                </div>
+                            </Link>
                         </div>
 
                         {/* Divider */}

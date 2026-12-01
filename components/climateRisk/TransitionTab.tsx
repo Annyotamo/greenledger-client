@@ -10,7 +10,7 @@ import { runTransition, setPolicyFlag } from "@/lib/climateRisk/api";
 import { cctsShare, costShareRating, priceInr, SCENARIO_LABEL } from "@/lib/climateRisk/engine";
 import { useRiskAction } from "@/lib/climateRisk/hooks";
 import type { AssessmentDetail, ScenarioKey, TransitionResult, TriState } from "@/lib/climateRisk/types";
-import { ErrorNote, formatCrore, formatDateTime, formatInr, formatPct, formatT, NotRatedNote, QualityTag, RatingBadge, SourceLink, TriTag } from "./RiskUi";
+import { ErrorNote, formatCrore, formatDateTime, formatInr, formatPct, formatT, facilityCount, NotRatedNote, PartialTag, QualityTag, RatingBadge, SourceLink, TriTag } from "./RiskUi";
 import { LimitsFooter } from "./PhysicalTab";
 
 type Props = { data: AssessmentDetail; canEdit: boolean };
@@ -56,6 +56,8 @@ export function TransitionTab({ data, canEdit }: Props) {
     const scope1Total = rows.reduce((s, r) => s + (r.f.scope1_tco2e ?? 0), 0);
     const scope2Total = rows.reduce((s, r) => s + (r.f.scope2_tco2e ?? 0), 0);
     const missingS1 = rows.filter((r) => r.f.scope1_tco2e === null).length;
+    // Facilities the last run could not price (same count in every cell).
+    const partial = grid[0]?.cells[0]?.missing ?? 0;
 
     return (
         <div className="space-y-6">
@@ -117,7 +119,9 @@ export function TransitionTab({ data, canEdit }: Props) {
                                                 </td>
                                                 {g.cells.map((c) => {
                                                     const isWorst = worst.share !== null && c.share === worst.share && worst.scenario === g.scenario && worst.year === c.year;
-                                                    const band = c.share !== null ? costShareRating(c.share, t) : null;
+                                                    const share = c.share !== null ? costShareRating(c.share, t) : null;
+                                                    // A partial total can only grow, so only a High band is safe to show.
+                                                    const band = c.missing > 0 && share !== "high" ? null : share;
                                                     return (
                                                         <td key={c.year} className={cn("px-4 py-3 text-right align-top", isWorst && "bg-surface-container-low")}>
                                                             <p className="text-[13px] font-semibold tabular-nums">{formatCrore(c.cost)}</p>
@@ -126,6 +130,7 @@ export function TransitionTab({ data, canEdit }: Props) {
                                                                 {c.share !== null ? `${formatPct(c.share, 2)} of revenue` : "Revenue missing"}
                                                             </p>
                                                             {isWorst && <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-on-surface">Worst case</p>}
+                                                            {c.missing > 0 && <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#9a5b00]">Partial</p>}
                                                         </td>
                                                     );
                                                 })}
@@ -136,7 +141,7 @@ export function TransitionTab({ data, canEdit }: Props) {
                             </div>
                             <p className="border-t border-outline-variant px-card-padding py-2.5 text-[11px] text-on-surface-variant">
                                 Bands on {data.ruleset.label} thresholds: below {t.a_pct}% Low · {t.a_pct}–{t.b_pct}% Medium · above {t.b_pct}% High.
-                                {missingS1 > 0 && ` Totals exclude ${missingS1} facility with missing Scope 1; it is not counted as zero.`}
+                                {missingS1 > 0 && ` Totals exclude ${facilityCount(missingS1)} with missing Scope 1; missing is never counted as zero.`}
                             </p>
                         </Card>
 
@@ -144,7 +149,10 @@ export function TransitionTab({ data, canEdit }: Props) {
                             <Card>
                                 <CardBody>
                                     <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">Company transition rating</p>
-                                    <div className="mt-2">{company && <RatingBadge rating={company.final_rating} size="lg" />}</div>
+                                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                                        {company && <RatingBadge rating={company.final_rating} size="lg" />}
+                                        {partial > 0 && <PartialTag missing={partial} />}
+                                    </div>
                                     <p className="mt-2 text-[12px] text-on-surface-variant">{company?.driver}</p>
                                     <NotRatedNote reason={company?.not_rated_reason ?? null} className="mt-2" />
                                     <p className="mt-2 text-[11px] text-on-surface-variant/80">Worst of the nine cost shares</p>
@@ -152,12 +160,12 @@ export function TransitionTab({ data, canEdit }: Props) {
                             </Card>
                             <Card>
                                 <CardBody className="space-y-3">
-                                    <Metric label="Scope 1 (priced)" value={`${formatT(scope1Total)} tCO₂e`} note={missingS1 ? `${missingS1} facility missing` : undefined} />
+                                    <Metric label="Scope 1 (priced)" value={`${formatT(scope1Total)} tCO₂e`} note={missingS1 ? `${facilityCount(missingS1)} missing` : undefined} />
                                     <Metric label="Scope 2 (shown, not priced)" value={`${formatT(scope2Total)} tCO₂e`} />
                                     <Metric
                                         label="Scope 1 under CCTS"
-                                        value={formatPct(ccts.pct)}
-                                        note={ccts.unknownCount ? `${ccts.unknownCount} facility with unknown coverage left out of the top number` : "Mirrors SASB EM-IS-110a.1"}
+                                        value={ccts.pct === null ? "Not known" : formatPct(ccts.pct)}
+                                        note={ccts.unknownCount ? `${facilityCount(ccts.unknownCount)} with unknown coverage left out of the top number` : "Mirrors SASB EM-IS-110a.1"}
                                     />
                                 </CardBody>
                             </Card>

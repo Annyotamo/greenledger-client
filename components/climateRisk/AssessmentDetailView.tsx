@@ -52,6 +52,13 @@ export function AssessmentDetailView({ id }: { id: string }) {
     const defaultTab: TabKey = !canEdit ? "report" : !a.physical_run_at ? "setup" : "report";
     const tab = tabs.some((t) => t.key === picked) ? (picked as TabKey) : defaultTab;
     const supersedes = data.history.find((h) => h.id === a.supersedes_id);
+    // Same gates the server enforces; shown here so the button says why it is off.
+    const submitBlocked = !a.physical_run_at || !a.transition_run_at
+        ? "Run the physical and transition steps first"
+        : !data.company.sasb_industry_code
+          ? "Set the company's SASB industry in Setup first"
+          : undefined;
+    const devRuleset = data.ruleset.label === "DEV";
 
     const download = async () => {
         setExporting(true);
@@ -106,8 +113,8 @@ export function AssessmentDetailView({ id }: { id: string }) {
                         {canAct && a.status === "draft" && (
                             <Button
                                 onClick={() => action.mutate(() => submitAssessment(id))}
-                                disabled={action.isPending || !a.physical_run_at || !a.transition_run_at}
-                                title={!a.physical_run_at || !a.transition_run_at ? "Run the physical and transition steps first" : undefined}>
+                                disabled={action.isPending || !!submitBlocked}
+                                title={submitBlocked}>
                                 <MaterialIcon name="send" size="sm" />
                                 Submit for review
                             </Button>
@@ -119,7 +126,10 @@ export function AssessmentDetailView({ id }: { id: string }) {
                             </Button>
                         )}
                         {access.canApprove && !newer && a.status === "in_review" && (
-                            <Button onClick={() => action.mutate(() => approveAssessment(id))} disabled={action.isPending}>
+                            <Button
+                                onClick={() => action.mutate(() => approveAssessment(id))}
+                                disabled={action.isPending || devRuleset}
+                                title={devRuleset ? "A DEV ruleset can never be approved. Approval needs a LIVE ruleset from the methodology lead." : undefined}>
                                 <MaterialIcon name="verified" size="sm" />
                                 Approve and lock
                             </Button>
@@ -135,6 +145,9 @@ export function AssessmentDetailView({ id }: { id: string }) {
                     </div>
                 </div>
                 <ErrorNote error={action.error} />
+                {canAct && a.status === "draft" && submitBlocked && (
+                    <p className="text-right text-[12px] text-on-surface-variant">Submit for review is off. {submitBlocked}.</p>
+                )}
 
                 <div className="flex flex-wrap items-center justify-end gap-3">
                     {data.history.length > 1 && (
@@ -177,6 +190,7 @@ export function AssessmentDetailView({ id }: { id: string }) {
                         <MaterialIcon name="rate_review" size="sm" />
                         In review and frozen. {access.canApprove ? "Approve it, or reopen it to make changes." : "An approver signs it off; reopen it to make changes."} Nothing
                         reaches the client until it is approved.
+                        {devRuleset && access.canApprove && " It uses a DEV ruleset, so it cannot be approved."}
                     </div>
                 )}
             </div>

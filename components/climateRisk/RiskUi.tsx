@@ -79,6 +79,18 @@ export function QualityTag({ quality }: { quality: DataQuality }) {
     );
 }
 
+/** A total built from some facilities only (Scope 1 missing for the rest). It can only grow, so it is never shown below High. */
+export function PartialTag({ missing }: { missing: number }) {
+    return (
+        <span
+            title={`Scope 1 missing for ${facilityCount(missing)}`}
+            className="inline-flex items-center gap-1 rounded border border-[#d9970a]/50 bg-[#fab219]/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-on-surface">
+            <MaterialIcon name="change_history" size="xs" />
+            Partial · {facilityCount(missing)} missing
+        </span>
+    );
+}
+
 export function TriTag({ value, yesLabel = "Yes" }: { value: TriState; yesLabel?: string }) {
     const map = {
         yes: { text: yesLabel, cls: "border-secondary/30 bg-secondary/10 text-secondary" },
@@ -147,6 +159,7 @@ const CRORE = 1e7;
 const inGroup = (n: number, digits = 0) => n.toLocaleString("en-IN", { maximumFractionDigits: digits, minimumFractionDigits: digits });
 export const formatCrore = (inr: number | null) => (inr === null ? "—" : `₹${inGroup(inr / CRORE, inr / CRORE < 100 ? 1 : 0)} cr`);
 export const formatT = (t: number | null) => (t === null ? "—" : inGroup(t));
+export const facilityCount = (n: number) => `${n} ${n === 1 ? "facility" : "facilities"}`;
 export const formatPct = (p: number | null, digits = 1) => (p === null ? "—" : `${p.toFixed(digits)}%`);
 export const formatInr = (n: number) => `₹${inGroup(n)}`;
 export const formatDateTime = (iso: string | null) =>

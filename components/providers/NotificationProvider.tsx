@@ -11,6 +11,10 @@ import {
     type SSESyncRequiredEvent,
 } from "@/lib/notifications/sse-client";
 import { NOTIFICATION_KEYS, useNotificationUnreadCount } from "@/lib/notifications/hooks";
+import {
+    initNotificationAudioUnlock,
+    playNotificationBellSound,
+} from "@/lib/notifications/sound";
 import type { NotificationUnreadCountResponse } from "@/lib/notifications/types";
 import { useNotificationStore } from "@/stores/notification-store";
 import { NotificationToastContainer } from "@/components/notifications/NotificationToast";
@@ -40,6 +44,7 @@ function getServerAuthSnapshot(): string | null {
 export function NotificationProvider({ children }: NotificationProviderProps) {
     const queryClient = useQueryClient();
     const sseClientRef = useRef<NotificationSSEClient | null>(null);
+    const seenNotificationIdsRef = useRef<Set<string>>(new Set());
     const authToken = useSyncExternalStore(subscribeToAuth, getAuthSnapshot, getServerAuthSnapshot);
     const isAuthenticated = Boolean(authToken);
 
@@ -47,6 +52,11 @@ export function NotificationProvider({ children }: NotificationProviderProps) {
     const setConnectionStatus = useNotificationStore((s) => s.setConnectionStatus);
     const addToast = useNotificationStore((s) => s.addToast);
     const clearToasts = useNotificationStore((s) => s.clearToasts);
+
+    // Unlock Web Audio API on first user gesture so live SSE chimes play reliably
+    useEffect(() => {
+        return initNotificationAudioUnlock();
+    }, []);
 
     // Initial unread count fetch (reactive to login/logout)
     const { data: initialUnread } = useNotificationUnreadCount(isAuthenticated);
@@ -59,6 +69,7 @@ export function NotificationProvider({ children }: NotificationProviderProps) {
 
     useEffect(() => {
         if (!authToken) {
+            seenNotificationIdsRef.current.clear();
             setConnectionStatus("disconnected");
             setUnreadCount(0);
             clearToasts();
@@ -81,12 +92,23 @@ export function NotificationProvider({ children }: NotificationProviderProps) {
             }
 
             if (data.sync_required) {
+                if (data.notification_id && !seenNotificationIdsRef.current.has(data.notification_id)) {
+                    seenNotificationIdsRef.current.add(data.notification_id);
+                    playNotificationBellSound("info");
+                }
                 queryClient.invalidateQueries({ queryKey: NOTIFICATION_KEYS.all });
                 return;
             }
 
             if (data.notification) {
-                addToast(data.notification);
+                const isNew = !seenNotificationIdsRef.current.has(data.notification.id);
+                if (isNew) {
+                    seenNotificationIdsRef.current.add(data.notification.id);
+                    if (!data.notification.is_read) {
+                        playNotificationBellSound(data.notification.severity);
+                    }
+                    addToast(data.notification);
+                }
                 queryClient.invalidateQueries({ queryKey: NOTIFICATION_KEYS.unreadCount });
                 queryClient.invalidateQueries({ queryKey: NOTIFICATION_KEYS.lists() });
             }

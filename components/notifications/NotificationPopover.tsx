@@ -155,7 +155,6 @@ export function NotificationPopover({ onClose }: NotificationPopoverProps) {
                             key={notification.id}
                             notification={notification}
                             compact={true}
-                            onSelect={onClose}
                         />
                     ))
                 )}

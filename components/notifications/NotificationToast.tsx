@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { NOTIFICATION_SEVERITIES } from "@/lib/notifications/constants";
@@ -69,31 +68,14 @@ function ToastItem({ item }: { item: ActiveToastItem }) {
                     {notification.message}
                 </p>
 
-                {/* Actor & Action CTA */}
-                <div className="flex items-center justify-between pt-1">
-                    {notification.actor?.name ? (
+                {/* Actor attribution */}
+                {notification.actor?.name && (
+                    <div className="pt-1">
                         <span className="truncate text-[10px] text-on-surface-variant/70 font-sans">
                             By {notification.actor.name}
                         </span>
-                    ) : <span />}
-
-                    {notification.action_url && (
-                        <Link
-                            href={notification.action_url}
-                            onClick={() => dismissToast(item.id)}
-                            className={cn(
-                                "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-all",
-                                notification.severity === "action_required" || notification.severity === "critical"
-                                    ? "bg-primary text-on-primary hover:opacity-90 shadow-2xs"
-                                    : "text-secondary hover:underline",
-                            )}>
-                            <span>
-                                {notification.severity === "action_required" ? "Review" : "View"}
-                            </span>
-                            <MaterialIcon name="arrow_forward" size="xs" />
-                        </Link>
-                    )}
-                </div>
+                    </div>
+                )}
             </div>
 
             {/* Dismiss Button */}

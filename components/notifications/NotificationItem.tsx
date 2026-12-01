@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_SEVERITIES } from "@/lib/notifications/constants";
@@ -17,14 +16,12 @@ import { cn } from "@/lib/utils/cn";
 interface NotificationItemProps {
     notification: NotificationResponse;
     compact?: boolean;
-    onSelect?: () => void;
     onViewDeliveries?: (notification: NotificationResponse) => void;
 }
 
 export function NotificationItem({
     notification,
     compact = false,
-    onSelect,
     onViewDeliveries,
 }: NotificationItemProps) {
     const { data: currentUser } = useCurrentUser();
@@ -67,16 +64,6 @@ export function NotificationItem({
         e.stopPropagation();
         deleteMutation.mutate(notification.id);
     };
-
-    const handleLinkClick = () => {
-        if (!notification.is_read) {
-            markReadMutation.mutate(notification.id);
-        }
-        onSelect?.();
-    };
-
-    const isUrgent =
-        notification.severity === "action_required" || notification.severity === "critical";
 
     const footerMeta = compact
         ? notification.resource_identifier ||
@@ -234,26 +221,6 @@ export function NotificationItem({
                                 aria-label="View Delivery Audit Logs">
                                 <MaterialIcon name="history_edu" size="sm" />
                             </button>
-                        )}
-
-                        {notification.action_url && (
-                            <>
-                                <span className="mx-0.5 h-4 w-px bg-outline-variant/60" aria-hidden />
-                                <Link
-                                    href={notification.action_url}
-                                    onClick={handleLinkClick}
-                                    className={cn(
-                                        "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all select-none cursor-pointer",
-                                        isUrgent
-                                            ? "bg-primary text-on-primary hover:opacity-90 shadow-2xs"
-                                            : "border border-outline-variant bg-surface-container-lowest text-primary hover:bg-surface-container-high hover:border-outline",
-                                    )}>
-                                    <span>
-                                        {notification.severity === "action_required" ? "Review" : "Open"}
-                                    </span>
-                                    <MaterialIcon name="arrow_forward" size="xs" />
-                                </Link>
-                            </>
                         )}
                     </div>
                 </div>

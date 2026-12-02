@@ -10,6 +10,8 @@ export type TeamMemberDto = {
     user_status: string;
     is_active: boolean;
     is_verified: boolean;
+    mfa_enabled?: boolean;
+    totp_enabled?: boolean;
     phone_number?: string | null;
     job_title?: string | null;
     last_login_at: string | null;
@@ -27,6 +29,8 @@ export type TeamMember = {
     userStatus: string;
     isActive: boolean;
     isVerified: boolean;
+    mfaEnabled: boolean;
+    totpEnabled: boolean;
     phoneNumber?: string | null;
     jobTitle?: string | null;
     lastLoginAt: string | null;

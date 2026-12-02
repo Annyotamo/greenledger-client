@@ -1,15 +1,24 @@
 import { privateApi, publicApi } from "@/lib/http/client";
 import { clearAuthToken } from "@/lib/auth/token";
+import { unwrapApiResponse, type APIResponseEnvelope } from "@/lib/utils/error";
 import type {
+    MfaChallengeResponse,
+    MfaMethod,
+    MfaVerifyMethod,
     UserAuthResponse,
     UserLoginRequest,
+    UserMfaChallengeRequest,
     UserMfaResendRequest,
     UserMfaVerifyRequest,
 } from "@/lib/user/types";
 
 export type {
+    MfaChallengeResponse,
+    MfaMethod,
+    MfaVerifyMethod,
     UserAuthResponse,
     UserLoginRequest,
+    UserMfaChallengeRequest,
     UserMfaResendRequest,
     UserMfaVerifyRequest,
 };
@@ -138,46 +147,59 @@ export async function logoutUser(redirectTo: string = "/login"): Promise<void> {
 
 /**
  * Authenticates user credentials.
- * If MFA is enabled, returns { mfa_required: true, session_identifier: "..." }.
+ * If MFA is enabled, returns { mfa_required: true, session_identifier, mfa_methods, active_mfa_method, recovery_codes_available }.
  * If MFA is disabled, returns tokens directly.
  */
 export async function loginUser(payload: UserLoginRequest): Promise<UserAuthResponse> {
-    const response = await publicApi.post<{ success: boolean; data: UserAuthResponse; message?: string }>(
-        "/user/auth/login",
-        payload,
+    return unwrapApiResponse<UserAuthResponse>(
+        publicApi.post<APIResponseEnvelope<UserAuthResponse>>("/user/auth/login", {
+            email: payload.email,
+            password: payload.password,
+        }),
+        "Login failed. Please check your credentials.",
     );
-    if (!response?.data?.success || !response.data.data) {
-        throw new Error(response.data?.message ?? "Login failed. Please check your credentials.");
-    }
-    return response.data.data;
 }
 
 /**
- * Verifies 6-digit MFA OTP code with backend.
+ * Verifies 6-digit TOTP/Email OTP or backup recovery code with backend.
  */
 export async function verifyMfa(payload: UserMfaVerifyRequest): Promise<UserAuthResponse> {
-    const response = await publicApi.post<{ success: boolean; data: UserAuthResponse; message?: string }>(
-        "/user/auth/mfa/verify",
-        payload,
-    );
-    if (!response?.data?.success || !response.data.data) {
-        throw new Error(response.data?.message ?? "Invalid verification code.");
+    const body: UserMfaVerifyRequest = {
+        session_identifier: payload.session_identifier,
+        code: payload.code,
+    };
+    if (payload.method) {
+        body.method = payload.method;
     }
-    return response.data.data;
+    return unwrapApiResponse<UserAuthResponse>(
+        publicApi.post<APIResponseEnvelope<UserAuthResponse>>("/user/auth/mfa/verify", body),
+        "Invalid verification code.",
+    );
 }
 
 /**
- * Resends 6-digit MFA code to registered user's email.
+ * Switches the active MFA challenge method during login (e.g., TOTP <-> Email OTP).
+ * Calling with method="email_otp" generates and sends the 6-digit email OTP on demand.
  */
-export async function resendMfa(payload: UserMfaResendRequest): Promise<{ session_identifier: string; message: string }> {
-    const response = await publicApi.post<{
-        success: boolean;
-        data: { session_identifier: string; message: string };
-        message?: string;
-    }>("/user/auth/mfa/resend", payload);
-    if (!response?.data?.success || !response.data.data) {
-        throw new Error(response.data?.message ?? "Failed to resend verification code.");
-    }
-    return response.data.data;
+export async function requestMfaChallenge(payload: UserMfaChallengeRequest): Promise<MfaChallengeResponse> {
+    return unwrapApiResponse<MfaChallengeResponse>(
+        publicApi.post<APIResponseEnvelope<MfaChallengeResponse>>("/user/auth/mfa/challenge", {
+            session_identifier: payload.session_identifier,
+            method: payload.method,
+        }),
+        "Failed to switch verification method.",
+    );
+}
+
+/**
+ * Resends 6-digit Email OTP code to registered user's email.
+ */
+export async function resendMfa(payload: UserMfaResendRequest): Promise<MfaChallengeResponse> {
+    return unwrapApiResponse<MfaChallengeResponse>(
+        publicApi.post<APIResponseEnvelope<MfaChallengeResponse>>("/user/auth/mfa/resend", {
+            session_identifier: payload.session_identifier,
+        }),
+        "Failed to resend verification code.",
+    );
 }
 

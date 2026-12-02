@@ -6,9 +6,12 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
+import { Modal } from "@/components/ui/modal";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Authorize } from "@/components/rbac/Authorize";
+import { useResetUserTotpMfa } from "@/lib/teamMembers/hooks";
 import type { TeamMember } from "@/lib/teamMembers/types";
+import { getErrorMessage } from "@/lib/utils/error";
 import { ManagePermissionsDrawer } from "./ManagePermissionsDrawer";
 
 function getStatusVariant(status: string) {
@@ -77,6 +80,23 @@ export function TeamMembersTable({
     isError?: boolean;
 }) {
     const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
+    const [resetTarget, setResetTarget] = useState<TeamMember | null>(null);
+    const [resetError, setResetError] = useState<string | null>(null);
+    const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
+    const resetTotpMutation = useResetUserTotpMfa();
+
+    const handleConfirmTotpReset = async () => {
+        if (!resetTarget) return;
+        setResetError(null);
+        try {
+            const updated = await resetTotpMutation.mutateAsync(resetTarget.id);
+            setResetSuccessMessage(`Authenticator MFA has been reset for ${updated.email}.`);
+            setResetTarget(null);
+            setTimeout(() => setResetSuccessMessage(null), 5000);
+        } catch (err) {
+            setResetError(getErrorMessage(err, "Failed to reset Authenticator MFA."));
+        }
+    };
 
     if (isLoading) {
         return (
@@ -128,6 +148,22 @@ export function TeamMembersTable({
 
     return (
         <>
+            {resetSuccessMessage && (
+                <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-secondary/30 bg-secondary/10 px-4 py-3 text-xs font-semibold text-secondary">
+                    <div className="flex items-center gap-2">
+                        <MaterialIcon name="check_circle" size="sm" />
+                        <span>{resetSuccessMessage}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setResetSuccessMessage(null)}
+                        aria-label="Dismiss notification"
+                        className="rounded p-0.5 hover:bg-secondary/10 cursor-pointer">
+                        <MaterialIcon name="close" size="xs" />
+                    </button>
+                </div>
+            )}
+
             <Card className="flex flex-col">
                 <CardHeader tone="flat">
                     <div className="flex items-center gap-2.5">
@@ -145,6 +181,7 @@ export function TeamMembersTable({
                                 <TableHead>Role</TableHead>
                                 <TableHead>Permissions</TableHead>
                                 <TableHead>Status</TableHead>
+                                <TableHead>MFA</TableHead>
                                 <TableHead>Verified</TableHead>
                                 <TableHead>Last Login</TableHead>
                                 <TableHead className="text-right">Actions</TableHead>
@@ -190,6 +227,28 @@ export function TeamMembersTable({
                                         </TableCell>
 
                                         <TableCell>
+                                            <div className="flex flex-wrap items-center gap-1">
+                                                {m.totpEnabled && (
+                                                    <span className="inline-flex items-center gap-1 rounded-md border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-sans text-[11px] font-semibold text-secondary">
+                                                        <MaterialIcon name="qr_code_2" size="xs" />
+                                                        Authenticator
+                                                    </span>
+                                                )}
+                                                {m.mfaEnabled && (
+                                                    <span className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 font-sans text-[11px] font-semibold text-blue-700">
+                                                        <MaterialIcon name="mail" size="xs" />
+                                                        Email OTP
+                                                    </span>
+                                                )}
+                                                {!m.totpEnabled && !m.mfaEnabled && (
+                                                    <Badge variant="neutral" size="sm">
+                                                        None
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                        </TableCell>
+
+                                        <TableCell>
                                             <Badge variant={m.isVerified ? "positive" : "negative"} size="md">
                                                 {m.isVerified ? "Verified" : "Unverified"}
                                             </Badge>
@@ -201,6 +260,26 @@ export function TeamMembersTable({
 
                                         <TableCell className="text-right">
                                             <div className="flex items-center justify-end gap-2">
+                                                {m.totpEnabled && (
+                                                    <Authorize
+                                                        feature="team_members"
+                                                        level="admin"
+                                                        disabledTooltip="Requires Admin permission on Team Members">
+                                                        <Button
+                                                            type="button"
+                                                            variant="danger"
+                                                            size="sm"
+                                                            onClick={() => {
+                                                                setResetError(null);
+                                                                setResetTarget(m);
+                                                            }}
+                                                            className="text-xs h-7.5 px-2.5 border border-error/25">
+                                                            <MaterialIcon name="phonelink_erase" size="xs" />
+                                                            Reset TOTP
+                                                        </Button>
+                                                    </Authorize>
+                                                )}
+
                                                 <Authorize
                                                     feature="team_members"
                                                     level="admin"
@@ -237,6 +316,81 @@ export function TeamMembersTable({
                 isOpen={!!selectedMember}
                 onClose={() => setSelectedMember(null)}
             />
+
+            <Modal
+                isOpen={!!resetTarget}
+                onClose={() => {
+                    if (!resetTotpMutation.isPending) {
+                        setResetTarget(null);
+                        setResetError(null);
+                    }
+                }}
+                maxWidthClass="max-w-md">
+                {resetTarget && (
+                    <>
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-error/10 text-error">
+                                    <MaterialIcon name="phonelink_erase" size="md" />
+                                </div>
+                                <div>
+                                    <h3 className="font-display text-headline-sm font-bold text-primary">
+                                        Reset Authenticator MFA
+                                    </h3>
+                                    <p className="font-sans text-xs text-on-surface-variant">
+                                        Admin device-loss recovery
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setResetTarget(null)}
+                                disabled={resetTotpMutation.isPending}
+                                aria-label="Close dialog"
+                                className="rounded-lg p-1 text-on-surface-variant transition hover:bg-surface-container-high cursor-pointer">
+                                <MaterialIcon name="close" size="sm" />
+                            </button>
+                        </div>
+
+                        <div className="mt-4 space-y-3 font-sans text-xs leading-relaxed text-on-surface-variant">
+                            <p>
+                                Are you sure you want to reset Authenticator App (TOTP) MFA for{" "}
+                                <strong className="text-primary">{resetTarget.fullName}</strong> ({resetTarget.email})?
+                            </p>
+                            <div className="rounded-lg border border-error/25 bg-error/5 p-3 text-on-surface-variant">
+                                This will permanently delete their TOTP secret and all backup recovery codes, revoke pending MFA login sessions, log an audit entry, and notify the user by email and in-app alert.
+                            </div>
+                        </div>
+
+                        {resetError && (
+                            <div className="mt-4 rounded-lg border border-error/30 bg-error/10 p-2.5 text-xs font-medium text-error flex items-start gap-2">
+                                <MaterialIcon name="error" size="xs" className="mt-0.5 shrink-0" />
+                                <span>{resetError}</span>
+                            </div>
+                        )}
+
+                        <div className="mt-5 flex items-center justify-end gap-3">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="md"
+                                onClick={() => setResetTarget(null)}
+                                disabled={resetTotpMutation.isPending}>
+                                Cancel
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="primary"
+                                size="md"
+                                onClick={handleConfirmTotpReset}
+                                disabled={resetTotpMutation.isPending}
+                                className="bg-error hover:opacity-90">
+                                {resetTotpMutation.isPending ? "Resetting..." : "Reset Authenticator MFA"}
+                            </Button>
+                        </div>
+                    </>
+                )}
+            </Modal>
         </>
     );
 }

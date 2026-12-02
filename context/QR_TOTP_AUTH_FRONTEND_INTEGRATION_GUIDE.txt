@@ -1,0 +1,1053 @@
+================================================================================
+       GREENLEDGER ESG PLATFORM - QR / AUTHENTICATOR APP (TOTP) MFA
+                 & DUAL-METHOD AUTHENTICATION SPECIFICATION
+                 FRONTEND INTEGRATION & AI AGENT CONTEXT GUIDE
+================================================================================
+Document: QR_TOTP_AUTH_FRONTEND_INTEGRATION_GUIDE.txt
+Target Audience: Frontend Engineering Team & Frontend AI Coding Agents
+Backend Architecture: FastAPI (Async), PostgreSQL (SQLAlchemy 2.0), JWT Auth
+Scope: Complete reference for the new RFC 6238 Authenticator App (QR Scan / TOTP)
+       MFA, Backup Recovery Codes, Dual-Method Login Handshake (QR + Email OTP),
+       updated profile/user schemas, Tenant Admin reset endpoint, exhaustive
+       error contracts, TypeScript interfaces, and UI state machines.
+
+IMPORTANT SCOPE NOTE:
+- Applies to Tenant Users ONLY (`/api/v1/user/auth/*` and `/api/v1/tenant/user/*`).
+- Platform Administrators (`/api/v1/administrator/auth/*`) remain password-only
+  and were intentionally NOT changed.
+
+================================================================================
+TABLE OF CONTENTS
+================================================================================
+1. EXECUTIVE SUMMARY OF BACKEND CHANGES
+   - 1.1. Two Independent MFA Factors (User Choice)
+   - 1.2. Precedence Rules During Login
+   - 1.3. Summary of New & Modified Backend Components
+2. STANDARD RESPONSE & ERROR ENVELOPES
+   - 2.1. APIResponse<T> Success Envelope
+   - 2.2. APIError Error Envelope & Validation Errors (422)
+   - 2.3. Exhaustive Auth & MFA Error Codes Reference Table
+3. COMPLETE ENDPOINTS REFERENCE (NEW & MODIFIED)
+   - 3.1. POST /api/v1/user/auth/login                         [MODIFIED]
+   - 3.2. POST /api/v1/user/auth/mfa/verify                    [MODIFIED]
+   - 3.3. POST /api/v1/user/auth/mfa/challenge                 [NEW]
+   - 3.4. POST /api/v1/user/auth/mfa/resend                    [MODIFIED - Dual-Method Aware]
+   - 3.5. GET  /api/v1/user/auth/mfa/status                    [NEW]
+   - 3.6. POST /api/v1/user/auth/mfa/totp/setup                [NEW]
+   - 3.7. POST /api/v1/user/auth/mfa/totp/confirm              [NEW]
+   - 3.8. POST /api/v1/user/auth/mfa/totp/disable              [NEW]
+   - 3.9. POST /api/v1/user/auth/mfa/totp/recovery-codes/regenerate [NEW]
+   - 3.10. POST /api/v1/user/auth/mfa/toggle                   [EXISTING - Email OTP Toggle]
+   - 3.11. GET  /api/v1/user/auth/me & PATCH /api/v1/user/auth/me [MODIFIED]
+   - 3.12. GET  /api/v1/tenant/user & GET /api/v1/tenant/user/{user_id} [MODIFIED]
+   - 3.13. POST /api/v1/tenant/user/{user_id}/mfa/totp/reset   [NEW - Admin Recovery]
+4. COPY-PASTE TYPESCRIPT INTERFACES & TYPES
+5. FRONTEND UX WORKFLOWS & STATE MACHINES
+   - 5.1. Login Screen State Machine (0, 1, or 2 MFA Factors + Fallback)
+   - 5.2. Security Settings — Authenticator QR Setup Wizard
+   - 5.3. Security Settings — Recovery Codes & Disabling TOTP
+   - 5.4. Tenant Admin Team View — TOTP Badge & Device-Loss Reset
+6. CRITICAL EDGE CASES & FRONTEND IMPLEMENTATION CHECKLIST
+
+================================================================================
+1. EXECUTIVE SUMMARY OF BACKEND CHANGES
+================================================================================
+
+--------------------------------------------------------------------------------
+1.1. Two Independent MFA Factors (User Choice)
+--------------------------------------------------------------------------------
+Users now have two independent, user-configurable second factors:
+1. `mfa_enabled` (boolean):
+   - Controls **Email OTP MFA** (6-digit code sent via email).
+   - Toggled via `POST /api/v1/user/auth/mfa/toggle` (or by Tenant Admin on
+     `POST/PATCH /api/v1/tenant/user`).
+2. `totp_enabled` (boolean):
+   - Controls **Authenticator App (QR Scan / RFC 6238 TOTP) MFA** (6-digit
+     rotating code every 30 seconds in Google Authenticator, Microsoft
+     Authenticator, Authy, 1Password, Apple Passwords, etc.), plus **10 single-use
+     backup recovery codes** (`XXXX-XXXX-XXXX`).
+   - Can ONLY be enabled by the user themselves via the 2-step QR enrollment
+     endpoints (`POST /mfa/totp/setup` -> scan QR -> `POST /mfa/totp/confirm`).
+   - Tenant Admins CANNOT enable TOTP for a user (only the user possesses their
+     authenticator device), but Tenant Admins CAN reset/disable a locked-out
+     user's TOTP via `POST /api/v1/tenant/user/{user_id}/mfa/totp/reset`.
+
+--------------------------------------------------------------------------------
+1.2. Precedence Rules During Login
+--------------------------------------------------------------------------------
+After `POST /api/v1/user/auth/login` verifies email + password:
+- Case 1 (Neither enabled):
+  `mfa_required = false`. `access_token` and `refresh_token` are returned
+  immediately.
+- Case 2 (Email OTP only: `mfa_enabled=true, totp_enabled=false`):
+  Backend sends the 6-digit Email OTP immediately and returns:
+  `mfa_required = true`, `mfa_methods = ["email_otp"]`,
+  `active_mfa_method = "email_otp"`, `recovery_codes_available = false`.
+- Case 3 (QR/TOTP only: `mfa_enabled=false, totp_enabled=true`):
+  Backend does NOT send any email. Returns:
+  `mfa_required = true`, `mfa_methods = ["totp"]`,
+  `active_mfa_method = "totp"`, `recovery_codes_available = true/false`.
+- Case 4 (BOTH enabled: `mfa_enabled=true, totp_enabled=true`):
+  **Preference is given to QR/TOTP (`active_mfa_method = "totp"`).**
+  Backend returns `mfa_required = true`, `mfa_methods = ["totp", "email_otp"]`,
+  `active_mfa_method = "totp"`, `recovery_codes_available = true/false`.
+  **IMPORTANT:** On `/login`, NO Email OTP is sent eagerly when `totp` is
+  primary. If the user cannot access their authenticator app and wants to use
+  Email MFA instead, the UI MUST provide a button (e.g., "Login via Email
+  Verification Code instead") that calls `POST /api/v1/user/auth/mfa/challenge`
+  with `{ session_identifier, method: "email_otp" }`. That endpoint generates
+  and emails the 6-digit code on demand and sets `active_mfa_method = "email_otp"`.
+
+--------------------------------------------------------------------------------
+1.3. Summary of Security Guarantees Implemented on Backend
+--------------------------------------------------------------------------------
+- **100% Backend-Contained**: No external authenticator API keys or third-party
+  SaaS required. QR codes are returned as Base64 PNG data URLs
+  (`data:image/png;base64,...`) alongside the raw `otpauth://totp/...` URI and
+  grouped manual entry key (`XXXX XXXX ...`).
+- **Encrypted Secrets at Rest**: TOTP Base32 seeds are encrypted with Fernet
+  (AES + HMAC) in a dedicated `user_totp_credentials` table, isolated from `users`.
+- **Two-Step Enrollment Safety**: `totp_enabled` remains `false` until the user
+  proves they scanned the QR code by submitting a valid live 6-digit code on
+  `/mfa/totp/confirm`. Setup expires after 10 minutes (`expires_in_seconds = 600`).
+- **Single-Use Replay Protection (RFC 6238 §5.2)**: A 6-digit TOTP code for a
+  given 30-second window can only be used ONCE. Re-submitting the same code in
+  the same 30s window returns `401 AUTH_TOTP_CODE_ALREADY_USED` (without
+  penalizing brute-force attempt counters).
+- **Brute-Force Lockout**:
+  - Per-session limit: 5 failed attempts revokes the pending login session
+    (`401 AUTH_TOKEN_EXPIRED`).
+  - Per-user TOTP limit: 5 failed TOTP/recovery attempts across sessions locks
+    TOTP verification for 15 minutes (`429 AUTH_MFA_LOCKED`) and triggers
+    `USER_SECURITY_ALERT` in-app + email notifications.
+- **Pending MFA Session Guard**: Any JWT belonging to a session where
+  `mfa_required = true` is rejected across all protected endpoints (`401 AUTH_REQUIRED`).
+
+================================================================================
+2. STANDARD RESPONSE & ERROR ENVELOPES
+================================================================================
+
+--------------------------------------------------------------------------------
+2.1. APIResponse<T> Success Envelope
+--------------------------------------------------------------------------------
+Every endpoint returns JSON wrapped in:
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Success",
+  "data": { ... },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/mfa/totp/setup",
+  "timestamp": "2026-12-02T09:10:00.123456Z"
+}
+```
+
+--------------------------------------------------------------------------------
+2.2. APIError Error Envelope & Validation Errors (422)
+--------------------------------------------------------------------------------
+Every business/auth exception returns:
+```json
+{
+  "success": false,
+  "status_code": 401,
+  "message": "This authenticator code has already been used. Please wait for the next 30-second code.",
+  "data": null,
+  "error": {
+    "error_code": "AUTH_TOTP_CODE_ALREADY_USED",
+    "detail": "This authenticator code has already been used. Please wait for the next 30-second code.",
+    "validation": null
+  },
+  "method": "POST",
+  "path": "/api/v1/user/auth/mfa/verify",
+  "timestamp": "2026-12-02T09:10:05.000000Z"
+}
+```
+
+Every Pydantic schema validation error (HTTP 422) — including extra forbidden
+fields (`extra="forbid"`) or code length violations — returns:
+```json
+{
+  "success": false,
+  "status_code": 422,
+  "message": "Request validation failed",
+  "data": null,
+  "error": {
+    "error_code": "VALIDATION_ERROR",
+    "detail": "Invalid request payload",
+    "validation": [
+      {
+        "location": "body.code",
+        "location_parts": ["body", "code"],
+        "position": null,
+        "message": "String should have at least 6 characters",
+        "type": "string_too_short",
+        "expected": null,
+        "context": { "min_length": 6 }
+      }
+    ]
+  },
+  "method": "POST",
+  "path": "/api/v1/user/auth/mfa/totp/confirm",
+  "timestamp": "2026-12-02T09:10:05.000000Z"
+}
+```
+
+--------------------------------------------------------------------------------
+2.3. Exhaustive Auth & MFA Error Codes Reference Table
+--------------------------------------------------------------------------------
+| HTTP | `error.error_code`            | When Raised & Exact Frontend Action |
+|------|-------------------------------|-------------------------------------|
+| 400  | `AUTH_MFA_NOT_CONFIGURED`     | User/admin tries to disable, regenerate codes, or reset TOTP when `totp_enabled` is false. Refresh MFA status and hide TOTP-active controls. |
+| 400  | `AUTH_MFA_SETUP_EXPIRED`      | User calls `/mfa/totp/confirm` after 10 min TTL or without calling `/mfa/totp/setup` first. Prompt user to click "Generate New QR Code" (`/mfa/totp/setup`). |
+| 400  | `AUTH_INVALID_MFA_METHOD`     | Requested method (`totp`, `email_otp`, `recovery_code`) isn't enabled for this login session, OR user tried to verify `email_otp` before calling `/mfa/challenge` (in dual-MFA mode). Show valid methods from `mfa_methods` or prompt user to request email code first. |
+| 401  | `AUTH_REQUIRED`               | Missing/malformed Bearer token or session is still `mfa_required = true`. Redirect to login. |
+| 401  | `AUTH_INVALID_CREDENTIALS`    | Wrong email/password, wrong account password on setup/disable/regenerate, wrong 6-digit TOTP/Email OTP code, or invalid/already-used recovery code. Show inline field error. |
+| 401  | `AUTH_TOTP_CODE_ALREADY_USED` | User submitted a 6-digit TOTP code that was already consumed in the current 30-second window. Show non-alarming helper message: "This code was already used — wait for the next 30-second code in your authenticator app." |
+| 401  | `AUTH_TOKEN_EXPIRED`          | Pending MFA challenge expired (10 min), session locked after 5 failed attempts, or JWT expired. Redirect back to email+password login step. |
+| 401  | `AUTH_INVALID_REFRESH_TOKEN`  | Unknown/invalid `session_identifier` or `refresh_token`, or session already completed/revoked. Restart login. |
+| 401  | `AUTH_SESSION_REVOKED`        | User logged out or session was revoked. Redirect to login. |
+| 403  | `AUTH_PERMISSION_DENIED`      | User lacks `TEAM_MEMBERS` admin privileges (e.g. non-admin calling `/tenant/user/{id}/mfa/totp/reset`) or user/tenant is inactive. |
+| 404  | `USER_NOT_FOUND`              | Target `user_id` not found in tenant on admin reset endpoint. |
+| 409  | `AUTH_MFA_ALREADY_ENABLED`    | User called `/mfa/totp/setup` or `/mfa/totp/confirm` when TOTP is already active. Refresh `/mfa/status` and show "Already enabled — disable first to reconfigure". |
+| 422  | `VALIDATION_ERROR`            | Schema constraint failed (e.g. missing field, code length invalid, extra unknown property rejected by `extra="forbid"`). Display field validation errors. |
+| 429  | `AUTH_MFA_LOCKED`             | 5 failed TOTP/recovery verification attempts triggered 15-minute lockout (`message` includes remaining minutes, e.g. `"Too many failed MFA attempts. Try again in 15 minute(s)."`). Disable submit button / show lockout countdown & offer Email OTP fallback if `email_otp` is in `mfa_methods` (for login) or contact Tenant Admin. |
+
+================================================================================
+3. COMPLETE ENDPOINTS REFERENCE (NEW & MODIFIED)
+================================================================================
+NOTE: Every `/user/auth/*` endpoint accepts both without and with trailing slash
+(e.g. `/api/v1/user/auth/mfa/totp/setup` and `/api/v1/user/auth/mfa/totp/setup/`).
+
+--------------------------------------------------------------------------------
+3.1. POST /api/v1/user/auth/login [MODIFIED - Dual-Method Handshake]
+--------------------------------------------------------------------------------
+- Auth: Public (No Bearer token)
+- Request Body (`UserLoginRequest`):
+```json
+{
+  "email": "jane.doe@greenledgeresg.com",
+  "password": "SuperSecret123!"
+}
+```
+  - `email`: string (required)
+  - `password`: string (required, `min_length=8`)
+
+- Response 200 — Case A: Neither MFA factor enabled:
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Success",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIs...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIs...",
+    "expires_in": 86400,
+    "refresh_expires_in": 604800,
+    "mfa_required": false,
+    "session_identifier": null,
+    "mfa_methods": null,
+    "active_mfa_method": null,
+    "recovery_codes_available": false
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/login",
+  "timestamp": "2026-12-02T09:10:00.000000Z"
+}
+```
+
+- Response 200 — Case B: Only Email OTP MFA enabled:
+  (Backend sends Email OTP immediately.)
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Success",
+  "data": {
+    "access_token": null,
+    "refresh_token": null,
+    "expires_in": null,
+    "refresh_expires_in": null,
+    "mfa_required": true,
+    "session_identifier": "x9K2mP7vQ...",
+    "mfa_methods": ["email_otp"],
+    "active_mfa_method": "email_otp",
+    "recovery_codes_available": false
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/login",
+  "timestamp": "2026-12-02T09:10:00.000000Z"
+}
+```
+
+- Response 200 — Case C: Only QR/TOTP Authenticator enabled:
+  (Backend sends NO email.)
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Success",
+  "data": {
+    "access_token": null,
+    "refresh_token": null,
+    "expires_in": null,
+    "refresh_expires_in": null,
+    "mfa_required": true,
+    "session_identifier": "x9K2mP7vQ...",
+    "mfa_methods": ["totp"],
+    "active_mfa_method": "totp",
+    "recovery_codes_available": true
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/login",
+  "timestamp": "2026-12-02T09:10:00.000000Z"
+}
+```
+
+- Response 200 — Case D: BOTH QR/TOTP AND Email OTP enabled:
+  (QR/TOTP is selected first; NO email is sent unless user switches via `/mfa/challenge`.)
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Success",
+  "data": {
+    "access_token": null,
+    "refresh_token": null,
+    "expires_in": null,
+    "refresh_expires_in": null,
+    "mfa_required": true,
+    "session_identifier": "x9K2mP7vQ...",
+    "mfa_methods": ["totp", "email_otp"],
+    "active_mfa_method": "totp",
+    "recovery_codes_available": true
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/login",
+  "timestamp": "2026-12-02T09:10:00.000000Z"
+}
+```
+- Possible Errors: `401 AUTH_INVALID_CREDENTIALS`, `422 VALIDATION_ERROR`.
+
+--------------------------------------------------------------------------------
+3.2. POST /api/v1/user/auth/mfa/verify [MODIFIED - Supports TOTP, Email, Recovery]
+--------------------------------------------------------------------------------
+- Auth: Public (uses `session_identifier` from `/login`)
+- Request Body (`UserMfaVerifyRequest`):
+```json
+{
+  "session_identifier": "x9K2mP7vQ...",
+  "code": "482910",
+  "method": "totp"
+}
+```
+  - `session_identifier`: string (required)
+  - `code`: string (`min_length=4`, `max_length=32`, required; whitespace trimmed automatically; accepts `"482 910"` for TOTP or `"ABCD-EFGH-JKLM"` / `"abcdefghjklm"` for recovery code)
+  - `method`: `"totp" | "email_otp" | "recovery_code" | null` (optional; if omitted or `null`, backend uses the session's `active_mfa_method`)
+
+- Response 200:
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Success",
+  "data": {
+    "access_token": "eyJhbGciOiJIUzI1NiIs...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIs...",
+    "expires_in": 86400,
+    "refresh_expires_in": 604800,
+    "mfa_required": false,
+    "session_identifier": null,
+    "mfa_methods": null,
+    "active_mfa_method": null,
+    "recovery_codes_available": false
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/mfa/verify",
+  "timestamp": "2026-12-02T09:10:20.000000Z"
+}
+```
+- Possible Errors:
+  - `400 AUTH_INVALID_MFA_METHOD` (method not enabled on session, or verifying `email_otp` before calling `/mfa/challenge` in dual-MFA mode)
+  - `400 AUTH_MFA_NOT_CONFIGURED`
+  - `401 AUTH_INVALID_CREDENTIALS` (wrong code)
+  - `401 AUTH_TOTP_CODE_ALREADY_USED` (code already used in this 30s window)
+  - `401 AUTH_TOKEN_EXPIRED` (10-min challenge expired or 5 session attempts exceeded)
+  - `401 AUTH_INVALID_REFRESH_TOKEN` (unknown/revoked/already-used `session_identifier`)
+  - `429 AUTH_MFA_LOCKED` (user TOTP locked for 15 min after 5 failures; pending session is also revoked — user must re-login after cooldown or use Email OTP on a fresh login if enabled)
+  - `422 VALIDATION_ERROR`
+
+--------------------------------------------------------------------------------
+3.3. POST /api/v1/user/auth/mfa/challenge [NEW - Switch Method / Send Email OTP]
+--------------------------------------------------------------------------------
+Use this when the user is on the MFA login screen and wants to switch methods:
+- Clicking **"Login via Email Verification Code instead"** (when `"email_otp"` is
+  in `mfa_methods`): call with `method: "email_otp"` -> backend generates a fresh
+  6-digit code, emails it to the user, and updates `active_mfa_method = "email_otp"`.
+- Clicking **"Use Authenticator App instead"**: call with `method: "totp"` ->
+  switches `active_mfa_method` back to `"totp"`.
+
+- Auth: Public (uses `session_identifier` from `/login`)
+- Request Body (`UserMfaChallengeRequest`, `extra="forbid"`):
+```json
+{
+  "session_identifier": "x9K2mP7vQ...",
+  "method": "email_otp"
+}
+```
+- Response 200 (`MfaChallengeResponse`):
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Verification code has been resent to your registered email address.",
+  "data": {
+    "session_identifier": "x9K2mP7vQ...",
+    "active_mfa_method": "email_otp",
+    "mfa_methods": ["totp", "email_otp"],
+    "message": "Verification code has been resent to your registered email address."
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/mfa/challenge",
+  "timestamp": "2026-12-02T09:10:30.000000Z"
+}
+```
+- Possible Errors:
+  - `400 AUTH_INVALID_MFA_METHOD` (e.g. requesting `email_otp` when only `totp` is enabled on account)
+  - `401 AUTH_INVALID_REFRESH_TOKEN` (invalid/revoked/non-MFA session)
+  - `401 AUTH_INVALID_CREDENTIALS` (user inactive)
+  - `422 VALIDATION_ERROR`
+
+--------------------------------------------------------------------------------
+3.4. POST /api/v1/user/auth/mfa/resend [MODIFIED - Dual-Method Aware]
+--------------------------------------------------------------------------------
+Resends a fresh 6-digit Email OTP (delegates to `request_mfa_challenge(..., method="email_otp")`).
+- Auth: Public (uses `session_identifier`)
+- Request Body (`UserMfaResendRequest`):
+```json
+{
+  "session_identifier": "x9K2mP7vQ..."
+}
+```
+- Response 200:
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Verification code resent successfully",
+  "data": {
+    "session_identifier": "x9K2mP7vQ...",
+    "active_mfa_method": "email_otp",
+    "mfa_methods": ["totp", "email_otp"],
+    "message": "Verification code has been resent to your registered email address."
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/mfa/resend",
+  "timestamp": "2026-12-02T09:10:40.000000Z"
+}
+```
+- Possible Errors: `400 AUTH_INVALID_MFA_METHOD` (if user does NOT have Email MFA enabled), `401 AUTH_INVALID_REFRESH_TOKEN`, `422 VALIDATION_ERROR`.
+
+--------------------------------------------------------------------------------
+3.5. GET /api/v1/user/auth/mfa/status [NEW - Security Settings Overview]
+--------------------------------------------------------------------------------
+Returns full MFA configuration status for the authenticated user (never returns secrets).
+- Auth: `Authorization: Bearer <access_token>`
+- Request Body: None
+- Response 200 (`MfaStatusResponse`):
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Success",
+  "data": {
+    "email_mfa_enabled": true,
+    "totp_enabled": true,
+    "any_mfa_enabled": true,
+    "available_mfa_methods": ["totp", "email_otp"],
+    "preferred_mfa_method": "totp",
+    "totp_verified_at": "2026-12-02T09:05:12.451200Z",
+    "recovery_codes_remaining": 9,
+    "is_locked": false,
+    "locked_until": null
+  },
+  "error": null,
+  "method": "GET",
+  "path": "/api/v1/user/auth/mfa/status",
+  "timestamp": "2026-12-02T09:11:00.000000Z"
+}
+```
+- Possible Errors: `401 AUTH_REQUIRED`, `401 AUTH_TOKEN_EXPIRED`, `401 AUTH_SESSION_REVOKED`, `403 AUTH_PERMISSION_DENIED`.
+
+--------------------------------------------------------------------------------
+3.6. POST /api/v1/user/auth/mfa/totp/setup [NEW - Step 1: Generate QR]
+--------------------------------------------------------------------------------
+Starts TOTP enrollment. Requires user's current password. Safe to call multiple
+times before confirmation (overwrites pending secret and resets 10-min TTL).
+`totp_enabled` stays `false` until Step 2 (`/totp/confirm`) succeeds.
+- Auth: `Authorization: Bearer <access_token>`
+- Request Body (`TotpSetupRequest`, `extra="forbid"`):
+```json
+{
+  "password": "SuperSecret123!"
+}
+```
+- Response 200 (`TotpSetupResponse`):
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Scan the QR code in your authenticator app and confirm with a 6-digit code.",
+  "data": {
+    "qr_code_data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA...",
+    "otpauth_uri": "otpauth://totp/GreenLedger%20ESG:jane.doe%40greenledgeresg.com?secret=JBSWY3DPEHPK3PXP...&issuer=GreenLedger%20ESG",
+    "manual_entry_key": "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP",
+    "issuer": "GreenLedger ESG",
+    "account_name": "jane.doe@greenledgeresg.com",
+    "expires_in_seconds": 600
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/mfa/totp/setup",
+  "timestamp": "2026-12-02T09:12:00.000000Z"
+}
+```
+- Possible Errors:
+  - `401 AUTH_INVALID_CREDENTIALS` (wrong password)
+  - `409 AUTH_MFA_ALREADY_ENABLED` (TOTP is already active — user must disable first)
+  - `429 AUTH_MFA_LOCKED` (user currently locked out from failed TOTP attempts)
+  - `422 VALIDATION_ERROR`
+
+--------------------------------------------------------------------------------
+3.7. POST /api/v1/user/auth/mfa/totp/confirm [NEW - Step 2: Verify & Activate]
+--------------------------------------------------------------------------------
+Verifies the first live 6-digit code from the user's authenticator app,
+activates `totp_enabled = true`, and returns **10 single-use backup recovery codes**.
+CRITICAL UX RULE: Display these 10 recovery codes ONCE immediately after this
+call with "Copy All" and "Download .txt" buttons — the backend NEVER returns
+plaintext recovery codes again!
+
+- Auth: `Authorization: Bearer <access_token>`
+- Request Body (`TotpConfirmRequest`, `extra="forbid"`):
+```json
+{
+  "code": "591024"
+}
+```
+  - `code`: string (`min_length=6`, `max_length=12`, whitespace trimmed)
+- Response 200 (`TotpConfirmResponse`):
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Authenticator app MFA enabled. Save your backup recovery codes in a secure place.",
+  "data": {
+    "totp_enabled": true,
+    "recovery_codes": [
+      "ABCD-EFGH-JKLM",
+      "NPQR-STUV-WXYZ",
+      "2345-6789-ABCD",
+      "..."
+    ]
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/mfa/totp/confirm",
+  "timestamp": "2026-12-02T09:13:00.000000Z"
+}
+```
+- Possible Errors:
+  - `400 AUTH_MFA_SETUP_EXPIRED` (pending setup not started or > 10 minutes elapsed)
+  - `401 AUTH_INVALID_CREDENTIALS` (wrong 6-digit code — increments failure counter)
+  - `409 AUTH_MFA_ALREADY_ENABLED` (already confirmed)
+  - `429 AUTH_MFA_LOCKED` (5 failures reached)
+  - `422 VALIDATION_ERROR`
+
+--------------------------------------------------------------------------------
+3.8. POST /api/v1/user/auth/mfa/totp/disable [NEW - Self-Service Disable]
+--------------------------------------------------------------------------------
+Disables Authenticator App MFA and permanently deletes TOTP credentials +
+all backup recovery codes. Requires BOTH current password AND either a live
+6-digit TOTP code OR a valid unused backup recovery code.
+Does NOT affect `mfa_enabled` (Email OTP). Does NOT revoke current session.
+
+- Auth: `Authorization: Bearer <access_token>`
+- Request Body (`TotpDisableRequest`, `extra="forbid"`):
+```json
+{
+  "password": "SuperSecret123!",
+  "code": "591024"
+}
+```
+  - `password`: string (`min_length=1`)
+  - `code`: string (`min_length=6`, `max_length=32`, accepts 6-digit TOTP or 12-char recovery code `XXXX-XXXX-XXXX`)
+- Response 200:
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Success",
+  "data": {
+    "totp_enabled": false,
+    "message": "Authenticator app MFA has been disabled."
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/mfa/totp/disable",
+  "timestamp": "2026-12-02T09:14:00.000000Z"
+}
+```
+- Possible Errors:
+  - `400 AUTH_MFA_NOT_CONFIGURED` (TOTP is not currently enabled)
+  - `401 AUTH_INVALID_CREDENTIALS` (wrong password, wrong TOTP code, or invalid recovery code)
+  - `401 AUTH_TOTP_CODE_ALREADY_USED` (TOTP code already used in this 30s window)
+  - `429 AUTH_MFA_LOCKED`
+  - `422 VALIDATION_ERROR`
+
+--------------------------------------------------------------------------------
+3.9. POST /api/v1/user/auth/mfa/totp/recovery-codes/regenerate [NEW]
+--------------------------------------------------------------------------------
+Invalidates ALL previous recovery codes (used and unused) and mints 10 fresh
+backup recovery codes. Requires BOTH current password AND a live 6-digit TOTP
+code from the authenticator app (recovery codes cannot mint new recovery codes).
+
+- Auth: `Authorization: Bearer <access_token>`
+- Request Body (`TotpRegenerateRecoveryCodesRequest`, `extra="forbid"`):
+```json
+{
+  "password": "SuperSecret123!",
+  "code": "830194"
+}
+```
+  - `password`: string (`min_length=1`)
+  - `code`: string (`min_length=6`, `max_length=12`)
+- Response 200 (`RecoveryCodesResponse`):
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "New backup recovery codes generated. Previous codes are no longer valid.",
+  "data": {
+    "recovery_codes": [
+      "WXYZ-2345-6789",
+      "..."
+    ],
+    "remaining_count": 10
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/user/auth/mfa/totp/recovery-codes/regenerate",
+  "timestamp": "2026-12-02T09:15:00.000000Z"
+}
+```
+- Possible Errors:
+  - `400 AUTH_MFA_NOT_CONFIGURED`
+  - `401 AUTH_INVALID_CREDENTIALS`
+  - `401 AUTH_TOTP_CODE_ALREADY_USED`
+  - `429 AUTH_MFA_LOCKED`
+  - `422 VALIDATION_ERROR`
+
+--------------------------------------------------------------------------------
+3.10. POST /api/v1/user/auth/mfa/toggle [EXISTING - Email OTP Toggle]
+--------------------------------------------------------------------------------
+Unchanged contract — controls Email OTP (`mfa_enabled`) independently of `totp_enabled`.
+- Auth: `Authorization: Bearer <access_token>`
+- Request: `{ "password": "...", "mfa_enabled": true | false }`
+- Response 200: `data: { "mfa_enabled": true | false, "message": "MFA has been successfully enabled." }`
+
+--------------------------------------------------------------------------------
+3.11. GET /api/v1/user/auth/me & PATCH /api/v1/user/auth/me [MODIFIED]
+--------------------------------------------------------------------------------
+`UserProfileResponse` now includes `totp_enabled: boolean` right alongside `mfa_enabled: boolean`:
+```json
+{
+  "...existing profile fields...": "...",
+  "mfa_enabled": true,
+  "totp_enabled": true,
+  "permissions": { "...": "..." },
+  "ui_navigation": { "...": "..." }
+}
+```
+
+--------------------------------------------------------------------------------
+3.12. GET /api/v1/tenant/user & GET /api/v1/tenant/user/{user_id} [MODIFIED]
+--------------------------------------------------------------------------------
+- `UserListItemResponse` (`GET /api/v1/tenant/user`) now includes `"totp_enabled": boolean` (`default: false`) alongside `"mfa_enabled": boolean`.
+- `UserDetailResponse` (`GET /api/v1/tenant/user/{user_id}`, `PATCH /api/v1/tenant/user/{user_id}`, `POST /api/v1/tenant/user/{user_id}/activate|deactivate|verify`) now includes `"totp_enabled": boolean` (`default: false`) alongside `"mfa_enabled": boolean`.
+
+--------------------------------------------------------------------------------
+3.13. POST /api/v1/tenant/user/{user_id}/mfa/totp/reset [NEW - Admin Recovery]
+--------------------------------------------------------------------------------
+Allows `TENANT_OWNER` / `TENANT_ADMIN` (or users with `TEAM_MEMBERS: admin` permission)
+to reset a user's Authenticator App (TOTP) MFA if the user lost both their phone
+and their backup recovery codes. Wipes TOTP credentials + recovery codes, sets
+`totp_enabled = false`, revokes pending MFA login sessions, writes audit log
+`USER_TOTP_ADMIN_RESET`, and sends `USER_MFA_DISABLED` security notification.
+
+- Auth: `Authorization: Bearer <access_token>` (requires `TEAM_MEMBERS` READ + ADMIN)
+- Path Param: `user_id` (UUID)
+- Request Body: None
+- Response 200 (`UserDetailResponse` in `data`):
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Authenticator MFA has been reset for jane.doe@greenledgeresg.com",
+  "data": {
+    "id": "b1c2d3e4-...",
+    "tenant_id": "a1b2c3d4-...",
+    "first_name": "Jane",
+    "last_name": "Doe",
+    "full_name": "Jane Doe",
+    "email": "jane.doe@greenledgeresg.com",
+    "mfa_enabled": true,
+    "totp_enabled": false,
+    "...": "..."
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/tenant/user/b1c2d3e4-.../mfa/totp/reset",
+  "timestamp": "2026-12-02T09:16:00.000000Z"
+}
+```
+- Possible Errors: `400 AUTH_MFA_NOT_CONFIGURED` (user doesn't have TOTP configured), `401 AUTH_REQUIRED`, `403 AUTH_PERMISSION_DENIED`, `404 USER_NOT_FOUND`.
+
+================================================================================
+4. COPY-PASTE TYPESCRIPT INTERFACES & TYPES
+================================================================================
+
+```typescript
+// ============================================================================
+// STANDARD ENVELOPES
+// ============================================================================
+
+export interface APIError {
+  error_code: string;
+  detail?: string | null;
+  validation?: Array<{
+    location: string;
+    location_parts: Array<string | number>;
+    position: number | null;
+    message: string;
+    type: string;
+    expected: string | null;
+    context: Record<string, unknown>;
+    body_snippet?: string;
+  }> | null;
+}
+
+export interface APIResponse<T> {
+  success: boolean;
+  status_code: number;
+  message: string;
+  data: T | null;
+  error: APIError | null;
+  method: string;
+  path: string;
+  timestamp: string;
+}
+
+// ============================================================================
+// AUTH & DUAL MFA TYPES
+// ============================================================================
+
+export type MfaMethod = 'totp' | 'email_otp';
+export type MfaVerifyMethod = 'totp' | 'email_otp' | 'recovery_code';
+
+export interface UserLoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface UserAuthResponse {
+  access_token: string | null;
+  refresh_token: string | null;
+  expires_in: number | null;
+  refresh_expires_in: number | null;
+  mfa_required: boolean;
+  session_identifier: string | null;
+  mfa_methods: MfaMethod[] | null;
+  active_mfa_method: MfaMethod | null;
+  recovery_codes_available: boolean;
+}
+
+export interface UserMfaVerifyRequest {
+  session_identifier: string;
+  code: string;
+  method?: MfaVerifyMethod | null;
+}
+
+export interface UserMfaChallengeRequest {
+  session_identifier: string;
+  method: MfaMethod;
+}
+
+export interface MfaChallengeResponse {
+  session_identifier: string;
+  active_mfa_method: MfaMethod;
+  mfa_methods: MfaMethod[];
+  message: string;
+}
+
+export interface UserMfaResendRequest {
+  session_identifier: string;
+}
+
+export interface UserMfaToggleRequest {
+  password: string;
+  mfa_enabled: boolean;
+}
+
+export interface UserMfaToggleResponse {
+  mfa_enabled: boolean;
+  message: string;
+}
+
+// ============================================================================
+// TOTP ENROLLMENT & RECOVERY CODE TYPES
+// ============================================================================
+
+export interface MfaStatusResponse {
+  email_mfa_enabled: boolean;
+  totp_enabled: boolean;
+  any_mfa_enabled: boolean;
+  available_mfa_methods: MfaMethod[];
+  preferred_mfa_method: MfaMethod | null;
+  totp_verified_at: string | null;
+  recovery_codes_remaining: number;
+  is_locked: boolean;
+  locked_until: string | null;
+}
+
+export interface TotpSetupRequest {
+  password: string;
+}
+
+export interface TotpSetupResponse {
+  qr_code_data_url: string; // "data:image/png;base64,..."
+  otpauth_uri: string;       // "otpauth://totp/..."
+  manual_entry_key: string;  // "JBSW Y3DP EHPK 3PXP ..."
+  issuer: string;
+  account_name: string;
+  expires_in_seconds: number;
+}
+
+export interface TotpConfirmRequest {
+  code: string; // 6-digit TOTP code
+}
+
+export interface TotpConfirmResponse {
+  totp_enabled: boolean;
+  recovery_codes: string[]; // 10 codes formatted "XXXX-XXXX-XXXX" (shown once!)
+}
+
+export interface TotpDisableRequest {
+  password: string;
+  code: string; // 6-digit TOTP code OR "XXXX-XXXX-XXXX" recovery code
+}
+
+export interface TotpDisableResponse {
+  totp_enabled: boolean;
+  message: string;
+}
+
+export interface TotpRegenerateRecoveryCodesRequest {
+  password: string;
+  code: string; // 6-digit TOTP code only
+}
+
+export interface RecoveryCodesResponse {
+  recovery_codes: string[];
+  remaining_count: number;
+}
+
+// ============================================================================
+// UPDATED USER PROFILE & TEAM SCHEMAS
+// ============================================================================
+
+export interface UserProfileResponse {
+  id: string;
+  tenant_id: string | null;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  email: string;
+  phone_number: string | null;
+  job_title: string | null;
+  background: string | null;
+  logo: string | null;
+  bio: string | null;
+  assigned_facility_id: string | null;
+  assigned_facility: string | null;
+  role: string;
+  user_status: string;
+  is_active: boolean;
+  is_verified: boolean;
+  mfa_enabled: boolean;
+  totp_enabled: boolean;
+  last_login_at: string | null;
+  email_verified_at: string | null;
+  created_at: string;
+  updated_at: string;
+  permissions: Record<string, string> | null;
+  ui_navigation: Record<string, unknown> | null;
+}
+
+export interface UserListItemResponse {
+  id: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  email: string;
+  role: string;
+  user_status: string;
+  logo: string | null;
+  assigned_facility_id: string | null;
+  assigned_facility: string | null;
+  is_active: boolean;
+  is_verified: boolean;
+  mfa_enabled: boolean;
+  totp_enabled: boolean;
+  last_login_at: string | null;
+  created_at: string;
+}
+
+export interface UserDetailResponse extends UserListItemResponse {
+  tenant_id: string | null;
+  phone_number: string | null;
+  job_title: string | null;
+  background: string | null;
+  bio: string | null;
+  email_verified_at: string | null;
+  custom_permissions: Record<string, string> | null;
+  updated_at: string;
+}
+```
+
+================================================================================
+5. FRONTEND UX WORKFLOWS & STATE MACHINES
+================================================================================
+
+--------------------------------------------------------------------------------
+5.1. Login Screen State Machine (0, 1, or 2 MFA Factors + Fallback)
+--------------------------------------------------------------------------------
+Step 1: User submits email + password -> `POST /api/v1/user/auth/login`.
+- If `data.mfa_required === false`:
+  Store `access_token` & `refresh_token`, fetch `/api/v1/user/auth/me`, redirect to dashboard.
+- If `data.mfa_required === true`:
+  Store `sessionIdentifier = data.session_identifier`,
+  `availableMethods = data.mfa_methods ?? ["email_otp"]`,
+  `activeMethod = data.active_mfa_method ?? availableMethods[0]`,
+  `recoveryAvailable = Boolean(data.recovery_codes_available)`.
+  Transition UI into MFA Challenge View (do NOT save any JWT yet):
+
+  * **Sub-view A: `currentMode === "totp"` (Shown FIRST whenever `"totp"` is enabled)**
+    - Heading: *"Two-Factor Authentication"*
+    - Subtitle: *"Enter the 6-digit code from your authenticator app."*
+    - Numeric 6-digit OTP input -> submits:
+      `POST /api/v1/user/auth/mfa/verify`
+      `{ session_identifier, code, method: "totp" }`.
+    - Secondary action links below input:
+      1. If `availableMethods.includes("email_otp")`:
+         Show button **"QR not working? Login via Email Verification Code instead"**:
+         - On click: call `POST /api/v1/user/auth/mfa/challenge` with
+           `{ session_identifier, method: "email_otp" }`.
+         - Show loading spinner while email is dispatched -> on 200, switch
+           `currentMode` to `"email_otp"` and show toast `"Verification code sent to your email"`.
+      2. If `recoveryAvailable === true`:
+         Show link **"Lost your device? Use a backup recovery code"**:
+         - On click: switch `currentMode` to `"recovery_code"` (local UI switch; no API call needed).
+
+  * **Sub-view B: `currentMode === "email_otp"`**
+    - Heading: *"Email Verification"*
+    - Subtitle: *"Enter the 6-digit verification code sent to your registered email."*
+    - 6-digit OTP input -> submits:
+      `POST /api/v1/user/auth/mfa/verify`
+      `{ session_identifier, code, method: "email_otp" }`.
+    - **"Resend Code"** button -> calls `POST /api/v1/user/auth/mfa/resend` (or `/mfa/challenge` with `method: "email_otp"`).
+    - If `availableMethods.includes("totp")`:
+      Show link **"Use Authenticator App instead"** -> calls `/mfa/challenge` with `method: "totp"` and switches `currentMode` back to `"totp"`.
+
+  * **Sub-view C: `currentMode === "recovery_code"`**
+    - Heading: *"Backup Recovery Code"*
+    - Subtitle: *"Enter one of your 12-character backup recovery codes (e.g. ABCD-EFGH-JKLM)."*
+    - Alphanumeric text input (allow hyphens/spaces; backend normalizes automatically) -> submits:
+      `POST /api/v1/user/auth/mfa/verify`
+      `{ session_identifier, code, method: "recovery_code" }`.
+    - Link **"Back to Authenticator App"** -> switches `currentMode` back to `"totp"`.
+
+  * **Error Handling Rules in Login MFA View**:
+    - `AUTH_TOTP_CODE_ALREADY_USED` (401): Clear input, show yellow/amber hint `"This code was already used. Wait a few seconds for the next code."` (keep session alive).
+    - `AUTH_INVALID_CREDENTIALS` (401): Clear input, show `"Invalid verification code. Please try again."`.
+    - `AUTH_MFA_LOCKED` (429): Show error message from server (contains lockout minutes). If `availableMethods.includes("email_otp")`, highlight the Email OTP fallback option on next login; otherwise disable TOTP submit.
+    - `AUTH_TOKEN_EXPIRED` (401) or `AUTH_INVALID_REFRESH_TOKEN` (401): Reset back to Step 1 (email + password) with message `"Verification session expired. Please sign in again."`.
+
+--------------------------------------------------------------------------------
+5.2. Security Settings — Authenticator QR Setup Wizard
+--------------------------------------------------------------------------------
+On the User Security Settings page:
+1. On mount, fetch `GET /api/v1/user/auth/mfa/status`.
+2. Render two distinct cards:
+   - **Card 1: Email Verification (OTP)** (`email_mfa_enabled`) — toggle via `POST /api/v1/user/auth/mfa/toggle` (password confirmation modal).
+   - **Card 2: Authenticator App (QR / TOTP)** (`totp_enabled`):
+     - **When `totp_enabled === false`**:
+       - Show **"Set Up Authenticator App"** button.
+       - **Wizard Step 1 (Password Check)**: Prompt for current account password -> `POST /api/v1/user/auth/mfa/totp/setup`.
+       - **Wizard Step 2 (Scan QR & Confirm)**:
+         - Render QR image directly with `<img src={data.qr_code_data_url} alt="Authenticator QR Code" className="w-48 h-48" />`.
+         - Provide collapsible **"Can't scan QR? Enter key manually"** showing `data.manual_entry_key` with a Copy button (plus `data.issuer` and `data.account_name`).
+         - Show 10-minute setup countdown (`data.expires_in_seconds`).
+         - Input for 6-digit code from the authenticator app -> `POST /api/v1/user/auth/mfa/totp/confirm`.
+         - If `AUTH_MFA_SETUP_EXPIRED` (400): offer a button to restart Step 1.
+       - **Wizard Step 3 (Save Recovery Codes — MANDATORY UX GATE)**:
+         - Display `data.recovery_codes` (10 codes) in a clean 2-column monospace grid.
+         - Provide **"Copy All"** and **"Download recovery-codes.txt"** buttons.
+         - Require checking *"I have saved these recovery codes in a safe place"* before closing the modal (because plaintext recovery codes are shown ONCE only!).
+         - Refresh `GET /api/v1/user/auth/mfa/status` (and optionally `/me` user store).
+
+--------------------------------------------------------------------------------
+5.3. Security Settings — Recovery Codes & Disabling TOTP
+--------------------------------------------------------------------------------
+- **When `totp_enabled === true`**:
+  - Show status badge: **Enabled** (verified timestamp `totp_verified_at`), plus `"Backup codes remaining: {recovery_codes_remaining} of 10"`.
+  - If `recovery_codes_remaining <= 3`, show a warning banner recommending regeneration.
+  - **"Regenerate Backup Codes"** modal:
+    - Prompts for current `password` + live 6-digit TOTP `code` -> `POST /api/v1/user/auth/mfa/totp/recovery-codes/regenerate`.
+    - Displays the new 10 codes once (same Copy/Download UI as Wizard Step 3).
+  - **"Disable Authenticator App"** modal:
+    - Prompts for current `password` + `code` (either 6-digit TOTP code OR a backup recovery code if phone is lost) -> `POST /api/v1/user/auth/mfa/totp/disable`.
+    - On 200: refresh `/mfa/status` and `/me` user store.
+
+--------------------------------------------------------------------------------
+5.4. Tenant Admin Team View — TOTP Badge & Device-Loss Reset
+--------------------------------------------------------------------------------
+In Team Members table / User Detail drawer:
+- Show MFA protection status clearly using `user.mfa_enabled` (Email OTP) and `user.totp_enabled` (Authenticator App).
+- For users with `user.totp_enabled === true`, Tenant Admins (`TENANT_OWNER` / `TENANT_ADMIN` or `TEAM_MEMBERS: admin`) see a **"Reset Authenticator MFA"** action (with confirmation dialog warning that it deletes their TOTP secret & backup codes and notifies the user):
+  - Calls `POST /api/v1/tenant/user/{user_id}/mfa/totp/reset` (empty body).
+  - On 200: updates user row/detail from `response.data` (`totp_enabled: false`).
+
+================================================================================
+6. CRITICAL EDGE CASES & FRONTEND IMPLEMENTATION CHECKLIST
+================================================================================
+[ ] Unwrap `.data` from `APIResponse<T>` on every endpoint; check `error.error_code` for error branching.
+[ ] Never send unexpected JSON keys to `setup`, `confirm`, `disable`, `regenerate`, or `challenge` endpoints (`extra="forbid"` returns 422).
+[ ] When BOTH `mfa_enabled` and `totp_enabled` are true:
+    - Default the login MFA screen to TOTP (`active_mfa_method === "totp"`).
+    - Do NOT auto-call `/mfa/resend` on mount when `active_mfa_method === "totp"`.
+    - Render the "Login via Email Verification Code instead" button whenever `mfa_methods.includes("email_otp")`, and trigger `POST /mfa/challenge` (`{ session_identifier, method: "email_otp" }`) when clicked.
+[ ] Render `qr_code_data_url` via `<img src={qr_code_data_url} />` (Base64 PNG — no third-party QR library needed on frontend!).
+[ ] Display backup recovery codes immediately upon `/totp/confirm` and `/totp/recovery-codes/regenerate` with Copy & Download `.txt` actions before dismissing the modal.
+[ ] Handle `401 AUTH_TOTP_CODE_ALREADY_USED` gracefully (prompt user to wait for next 30s code; do NOT force re-login).
+[ ] Handle `429 AUTH_MFA_LOCKED` gracefully (show server's remaining-minutes message).
+[ ] Handle `401 AUTH_TOKEN_EXPIRED` / `AUTH_INVALID_REFRESH_TOKEN` on `/mfa/verify` by returning the user to the email/password login step.
+[ ] Update local auth/profile state (`totp_enabled`) after confirm, disable, or admin reset.
+================================================================================

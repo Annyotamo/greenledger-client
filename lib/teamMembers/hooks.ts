@@ -9,6 +9,7 @@ import {
     deleteUser,
     getTeamMembers,
     getUserPermissions,
+    resetUserTotpMfa,
     updateUserPermissions,
 } from "./api";
 import type { CreateTeamMemberPayload, TeamMember } from "./types";
@@ -75,5 +76,18 @@ export function useDeleteUser() {
     return useMutation({
         mutationFn: (userId: string) => deleteUser(userId),
         onSuccess: () => qc.invalidateQueries({ queryKey: ["team-members"] }),
+    });
+}
+
+export function useResetUserTotpMfa() {
+    const qc = useQueryClient();
+    return useMutation<TeamMember, Error, string>({
+        mutationFn: resetUserTotpMfa,
+        onSuccess: (updatedMember) => {
+            qc.setQueryData<TeamMember[] | undefined>(["team-members"], (old) =>
+                old ? old.map((m) => (m.id === updatedMember.id ? updatedMember : m)) : old,
+            );
+            qc.invalidateQueries({ queryKey: ["team-members"] });
+        },
     });
 }

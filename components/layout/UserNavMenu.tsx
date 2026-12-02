@@ -84,7 +84,7 @@ export function UserNavMenu() {
                         {initials}
                     </div>
                 )}
-                {user?.mfa_enabled && (
+                {(user?.mfa_enabled || user?.totp_enabled) && (
                     <span
                         title="MFA Protected"
                         className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container ring-1 ring-white">
@@ -128,7 +128,7 @@ export function UserNavMenu() {
                                     <span className="inline-flex items-center rounded-md border border-outline-variant bg-surface-container-high px-1.5 py-0.5 font-mono text-[10px] font-semibold text-on-surface-variant uppercase">
                                         {roleLabel}
                                     </span>
-                                    {user?.mfa_enabled ? (
+                                    {(user?.mfa_enabled || user?.totp_enabled) ? (
                                         <span className="inline-flex items-center gap-1 rounded-md border border-secondary/30 bg-secondary/10 px-1.5 py-0.5 text-[10px] font-semibold text-secondary">
                                             <MaterialIcon name="verified_user" size="xs" />
                                             MFA

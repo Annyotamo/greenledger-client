@@ -26,21 +26,32 @@ privateApi.interceptors.request.use((config) => {
     return config;
 });
 
+// Error codes on 401 that represent inline credential/MFA code failures rather than an expired/invalid session
+const NON_SESSION_401_ERROR_CODES = new Set([
+    "AUTH_INVALID_CREDENTIALS",
+    "AUTH_TOTP_CODE_ALREADY_USED",
+]);
+
 privateApi.interceptors.response.use(
     (response) => response,
     (error) => {
         if (axios.isAxiosError(error)) {
+            const errorData = error.response?.data as
+                | {
+                      message?: string;
+                      error?: { error_code?: string; detail?: string };
+                  }
+                | undefined;
+            const errorCode = errorData?.error?.error_code;
+
             if (error.response?.status === 401) {
-                clearAuthToken();
-                if (typeof window !== "undefined") {
-                    window.location.replace("/login");
+                if (!errorCode || !NON_SESSION_401_ERROR_CODES.has(errorCode)) {
+                    clearAuthToken();
+                    if (typeof window !== "undefined") {
+                        window.location.replace("/login");
+                    }
                 }
             } else if (error.response?.status === 403) {
-                const errorData = error.response.data as {
-                    message?: string;
-                    error?: { error_code?: string; detail?: string };
-                };
-                const errorCode = errorData?.error?.error_code;
                 const message = errorData?.message || "You do not have permission to perform this action.";
 
                 if (errorCode === "AUTH_PERMISSION_DENIED" && typeof window !== "undefined") {

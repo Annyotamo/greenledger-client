@@ -8,129 +8,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { MfaSecuritySection } from "@/components/user/MfaSecuritySection";
 import { useCurrentUser } from "@/lib/rbac/hooks";
-import { useToggleMfa, useUpdateProfile } from "@/lib/user/hooks";
+import { useUpdateProfile } from "@/lib/user/hooks";
 import { useFacilities } from "@/lib/facility/hooks";
 import type { UserProfile } from "@/lib/rbac/types";
-import { cn } from "@/lib/utils/cn";
-
-// ----------------------------------------------------------------------------
-// Password Confirmation Modal for MFA Toggle
-// ----------------------------------------------------------------------------
-function MfaPasswordModal({
-    isOpen,
-    targetState,
-    onClose,
-    onConfirm,
-    isPending,
-    error,
-}: {
-    isOpen: boolean;
-    targetState: boolean;
-    onClose: () => void;
-    onConfirm: (password: string) => void;
-    isPending: boolean;
-    error: string | null;
-}) {
-    const [password, setPassword] = useState("");
-    const [showPassword, setShowPassword] = useState(false);
-
-    if (!isOpen) return null;
-
-    return (
-        <AnimatePresence>
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-                <motion.div
-                    initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95, y: 10 }}
-                    className="w-full max-w-md rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 shadow-2xl">
-                    <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-secondary/10 text-secondary">
-                                <MaterialIcon name="lock" size="md" />
-                            </div>
-                            <div>
-                                <h3 className="font-display text-headline-sm font-bold text-primary">
-                                    {targetState ? "Enable Multi-Factor Auth" : "Disable Multi-Factor Auth"}
-                                </h3>
-                                <p className="font-sans text-xs text-on-surface-variant">
-                                    Security verification required
-                                </p>
-                            </div>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="rounded-lg p-1 text-on-surface-variant transition hover:bg-surface-container-high cursor-pointer">
-                            <MaterialIcon name="close" size="sm" />
-                        </button>
-                    </div>
-
-                    <p className="mt-4 font-sans text-xs leading-relaxed text-on-surface-variant">
-                        To {targetState ? "enable" : "disable"} two-factor authentication on your account, please confirm your current GreenLedger account password.
-                    </p>
-
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            if (password) onConfirm(password);
-                        }}
-                        className="mt-4 space-y-4">
-                        <div>
-                            <label className="font-sans text-xs font-semibold text-primary block mb-1.5">
-                                Current Password
-                            </label>
-                            <div className="relative">
-                                <Input
-                                    type={showPassword ? "text" : "password"}
-                                    value={password}
-                                    onChange={(e) => setPassword(e.target.value)}
-                                    placeholder="Enter your current password"
-                                    autoFocus
-                                    disabled={isPending}
-                                    className="pr-10"
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPassword((p) => !p)}
-                                    disabled={isPending}
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant/70 hover:text-on-surface cursor-pointer">
-                                    <MaterialIcon name={showPassword ? "visibility_off" : "visibility"} size="xs" />
-                                </button>
-                            </div>
-                        </div>
-
-                        {error && (
-                            <div className="rounded-lg border border-error/30 bg-error/10 p-2.5 text-xs font-medium text-error flex items-center gap-2">
-                                <MaterialIcon name="error" size="xs" />
-                                <span>{error}</span>
-                            </div>
-                        )}
-
-                        <div className="flex items-center justify-end gap-3 pt-2">
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                size="md"
-                                onClick={onClose}
-                                disabled={isPending}>
-                                Cancel
-                            </Button>
-                            <Button
-                                type="submit"
-                                variant="primary"
-                                size="md"
-                                disabled={isPending || !password}>
-                                {isPending ? "Verifying..." : targetState ? "Enable MFA" : "Disable MFA"}
-                            </Button>
-                        </div>
-                    </form>
-                </motion.div>
-            </div>
-        </AnimatePresence>
-    );
-}
 
 // ----------------------------------------------------------------------------
 // Editable Profile Section Component
@@ -341,7 +223,6 @@ function ProfileFormCard({
 export default function UserPage() {
     const { data: user, isLoading: isUserLoading, isError: isUserError } = useCurrentUser();
     const { data: facilities = [] } = useFacilities();
-    const toggleMfaMutation = useToggleMfa();
 
     // UI Feedback state
     const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
@@ -356,36 +237,10 @@ export default function UserPage() {
     const avatarUrl = user?.logo || user?.avatar || null;
     const hasAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
 
-    // MFA Modal state
-    const [isMfaModalOpen, setIsMfaModalOpen] = useState(false);
-    const [targetMfaState, setTargetMfaState] = useState(false);
-    const [mfaError, setMfaError] = useState<string | null>(null);
-
-    // Handle MFA Toggle request
-    const handleInitiateMfaToggle = () => {
-        setTargetMfaState(!user?.mfa_enabled);
-        setMfaError(null);
-        setIsMfaModalOpen(true);
-    };
-
-    const handleConfirmMfaToggle = async (password: string) => {
-        setMfaError(null);
-        try {
-            await toggleMfaMutation.mutateAsync({
-                password,
-                mfa_enabled: targetMfaState,
-            });
-            setIsMfaModalOpen(false);
-            setSaveSuccessMessage(
-                targetMfaState
-                    ? "Multi-Factor Authentication enabled. Your account is now secured."
-                    : "Multi-Factor Authentication has been disabled.",
-            );
-            setTimeout(() => setSaveSuccessMessage(null), 4000);
-        } catch (err) {
-            const msg = err instanceof Error ? err.message : "Authentication failed. Check your password.";
-            setMfaError(msg);
-        }
+    const showSuccessToast = (msg: string) => {
+        setSaveErrorMessage(null);
+        setSaveSuccessMessage(msg);
+        setTimeout(() => setSaveSuccessMessage(null), 4000);
     };
 
     const copyToClipboard = (text: string, label: string) => {
@@ -523,7 +378,7 @@ export default function UserPage() {
                                     </div>
                                 )}
                             </div>
-                            {user.mfa_enabled && (
+                            {(user.mfa_enabled || user.totp_enabled) && (
                                 <div
                                     title="MFA Active"
                                     className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container ring-2 ring-white shadow-xs">
@@ -546,8 +401,14 @@ export default function UserPage() {
                                 </span>
                             )}
 
-                            <Badge variant={user.mfa_enabled ? "active" : "neutral"} size="md">
-                                {user.mfa_enabled ? "MFA Enabled" : "MFA Disabled"}
+                            <Badge variant={user.mfa_enabled || user.totp_enabled ? "active" : "neutral"} size="md">
+                                {user.totp_enabled && user.mfa_enabled
+                                    ? "Authenticator + Email MFA"
+                                    : user.totp_enabled
+                                      ? "Authenticator MFA"
+                                      : user.mfa_enabled
+                                        ? "Email MFA Enabled"
+                                        : "MFA Disabled"}
                             </Badge>
                         </div>
                     </div>
@@ -654,72 +515,7 @@ export default function UserPage() {
 
                 {/* Right (1 Column): Security, MFA, and Account Governance */}
                 <div className="space-y-6">
-                    {/* Security & Multi-Factor Authentication Card */}
-                    <Card>
-                        <CardHeader tone="strip" bordered>
-                            <div className="flex items-center gap-2">
-                                <MaterialIcon name="security" size="sm" className="text-on-surface-variant" />
-                                <h3 className="font-display text-headline-sm font-semibold text-primary">
-                                    Authentication & MFA
-                                </h3>
-                            </div>
-                        </CardHeader>
-
-                        <CardBody className="space-y-5">
-                            {/* MFA Status Indicator */}
-                            <div className="flex items-start justify-between gap-3 p-4 rounded-xl border border-outline-variant bg-surface-container-low">
-                                <div>
-                                    <div className="flex items-center gap-2">
-                                        <p className="font-sans text-sm font-bold text-primary">
-                                            Multi-Factor Authentication
-                                        </p>
-                                    </div>
-                                    <p className="mt-1 font-sans text-xs text-on-surface-variant leading-relaxed">
-                                        Requires a 6-digit one-time code sent to your email on every sign-in attempt.
-                                    </p>
-                                </div>
-                                <span
-                                    className={cn(
-                                        "shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold uppercase tracking-wider font-mono",
-                                        user.mfa_enabled
-                                            ? "bg-secondary/15 text-secondary border border-secondary/30"
-                                            : "bg-surface-container-high text-on-surface-variant border border-outline-variant",
-                                    )}>
-                                    {user.mfa_enabled ? "Enabled" : "Disabled"}
-                                </span>
-                            </div>
-
-                            {/* Toggle Action */}
-                            <div className="flex items-center justify-between pt-2">
-                                <div>
-                                    <p className="font-sans text-xs font-semibold text-primary">
-                                        {user.mfa_enabled ? "Disable 2FA Protection" : "Enable 2FA Protection"}
-                                    </p>
-                                    <p className="font-sans text-[11px] text-on-surface-variant">
-                                        Requires password verification
-                                    </p>
-                                </div>
-
-                                <button
-                                    type="button"
-                                    onClick={handleInitiateMfaToggle}
-                                    className={cn(
-                                        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary/40",
-                                        user.mfa_enabled ? "bg-secondary" : "bg-outline-variant",
-                                    )}
-                                    role="switch"
-                                    aria-checked={user.mfa_enabled}
-                                    aria-label="Toggle Multi-Factor Authentication">
-                                    <span
-                                        className={cn(
-                                            "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out",
-                                            user.mfa_enabled ? "translate-x-5" : "translate-x-0",
-                                        )}
-                                    />
-                                </button>
-                            </div>
-                        </CardBody>
-                    </Card>
+                    <MfaSecuritySection user={user} onFeedback={showSuccessToast} />
 
                     {/* Account Identity & Governance Identifiers */}
                     <Card>
@@ -789,16 +585,6 @@ export default function UserPage() {
                     </Card>
                 </div>
             </div>
-
-            {/* MFA Confirmation Password Modal */}
-            <MfaPasswordModal
-                isOpen={isMfaModalOpen}
-                targetState={targetMfaState}
-                onClose={() => setIsMfaModalOpen(false)}
-                onConfirm={handleConfirmMfaToggle}
-                isPending={toggleMfaMutation.isPending}
-                error={mfaError}
-            />
         </div>
     );
 }

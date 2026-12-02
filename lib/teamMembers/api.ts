@@ -1,5 +1,6 @@
 import { privateApi } from "@/lib/http/client";
 import type { AccessLevel, UserPermissionsPayload } from "@/lib/rbac/types";
+import { unwrapApiResponse, type APIResponseEnvelope } from "@/lib/utils/error";
 import type {
     CreateTeamMemberPayload,
     PaginatedTeamMembersResponse,
@@ -19,6 +20,8 @@ function mapTeamMember(dto: TeamMemberDto): TeamMember {
         userStatus: dto.user_status,
         isActive: dto.is_active,
         isVerified: dto.is_verified,
+        mfaEnabled: Boolean(dto.mfa_enabled),
+        totpEnabled: Boolean(dto.totp_enabled),
         phoneNumber: dto.phone_number,
         jobTitle: dto.job_title,
         lastLoginAt: dto.last_login_at,
@@ -80,4 +83,16 @@ export async function deleteUser(userId: string): Promise<void> {
     if (!response.data?.success) {
         throw new Error(response.data?.message ?? "Failed to delete user.");
     }
+}
+
+/**
+ * Admin recovery: reset a user's Authenticator App (TOTP) MFA if they lost both
+ * their phone and backup recovery codes.
+ */
+export async function resetUserTotpMfa(userId: string): Promise<TeamMember> {
+    const dto = await unwrapApiResponse<TeamMemberDto>(
+        privateApi.post<APIResponseEnvelope<TeamMemberDto>>(`/tenant/user/${userId}/mfa/totp/reset`),
+        "Failed to reset authenticator MFA for this user.",
+    );
+    return mapTeamMember(dto);
 }

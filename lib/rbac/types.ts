@@ -90,6 +90,7 @@ export interface UserProfile {
     is_active: boolean;
     is_verified: boolean;
     mfa_enabled?: boolean;
+    totp_enabled?: boolean;
     avatar?: string | null;
     last_login_at?: string | null;
     email_verified_at?: string | null;

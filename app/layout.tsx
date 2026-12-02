@@ -3,6 +3,7 @@ import { Inter, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import QueryProvider from "@/components/providers/QueryProvider";
 import { NotificationProvider } from "@/components/providers/NotificationProvider";
+import { GoogleAnalyticsProvider } from "@/components/providers/GoogleAnalyticsProvider";
 import "@material-symbols/font-400/outlined.css";
 
 import CookieConsentOverlay from "@/components/ui/CookieConsentOverlay";
@@ -52,6 +53,7 @@ export default function RootLayout({
                     <NotificationProvider>
                         {children}
                         <CookieConsentOverlay />
+                        <GoogleAnalyticsProvider />
                     </NotificationProvider>
                 </QueryProvider>
             </body>

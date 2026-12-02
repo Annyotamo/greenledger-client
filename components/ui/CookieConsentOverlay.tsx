@@ -11,7 +11,7 @@ const COOKIE_EXPIRY_SECONDS = 90 * 24 * 60 * 60;
 const COOKIE_NAME = "gl_cookie_consent";
 
 export default function CookieConsentOverlay() {
-    const { isOpen, preferences, setOpen, setPreferences } = useCookieConsentStore();
+    const { isOpen, setOpen, setPreferences } = useCookieConsentStore();
     const [mounted, setMounted] = useState(false);
     const [showPreferences, setShowPreferences] = useState(false);
     
@@ -42,6 +42,7 @@ export default function CookieConsentOverlay() {
     // Save preferences and close modal
     const saveConsent = (prefs: CookiePreferences) => {
         setPreferences(prefs);
+        setGaConsent(prefs.ga);
         setCookie(COOKIE_NAME, JSON.stringify(prefs), COOKIE_EXPIRY_SECONDS);
         setOpen(false);
     };

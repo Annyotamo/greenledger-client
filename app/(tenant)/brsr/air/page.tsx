@@ -92,9 +92,6 @@ const createCleanReading = (): EIAReadingInput => ({
     hap: { value: 1.5, unit: "mg_per_nm3" },
     co2_percent: 12.5,
     o2_percent: 8.0,
-    custom_gases: {
-        nh3: { value: 18, unit: "mg_per_nm3" },
-    },
 });
 
 const createCleanStack = (): EIAStackInput => ({
@@ -121,9 +118,6 @@ const createCleanStack = (): EIAStackInput => ({
         permitted_limit_pm10: { value: 50, unit: "mg_per_nm3" },
         permitted_limit_pm25: { value: 30, unit: "mg_per_nm3" },
         permitted_limit_co: { value: 100, unit: "mg_per_nm3" },
-        custom_limits: {
-            nh3: { value: 25, unit: "mg_per_nm3" },
-        },
     },
     readings: [createCleanReading()],
 });
@@ -292,34 +286,48 @@ function EiaAirEmissionsContent() {
     // Hydrate form from saved disclosure when loaded
     useEffect(() => {
         if (savedDisclosure && savedDisclosure.stacks && savedDisclosure.stacks.length > 0) {
-            const mappedStacks: EIAStackInput[] = savedDisclosure.stacks.map((s) => ({
-                attached_unit: s.attached_unit || "Sponge iron / DRI",
-                stack_title: s.stack_title || "Industrial Stack",
-                operating_hours_per_year: s.operating_hours_per_year || 0,
-                permitted_limits: s.permitted_limits || {
-                    permitted_flow_rate: { value: 150000, unit: "nm3_per_hour" },
-                    permitted_limit_nox: { value: 400, unit: "mg_per_nm3" },
-                    permitted_limit_sox: { value: 200, unit: "mg_per_nm3" },
-                    permitted_limit_pm: { value: 50, unit: "mg_per_nm3" },
-                    permitted_limit_pm10: { value: 50, unit: "mg_per_nm3" },
-                    permitted_limit_pm25: { value: 30, unit: "mg_per_nm3" },
-                    permitted_limit_co: { value: 100, unit: "mg_per_nm3" },
-                    custom_limits: {},
-                },
-                readings: (s.readings && s.readings.length > 0) ? s.readings : [createCleanReading()],
-                is_nox_monitored: s.is_nox_monitored ?? true,
-                is_sox_monitored: s.is_sox_monitored ?? true,
-                is_pm_monitored: s.is_pm_monitored ?? true,
-                is_pm10_monitored: s.is_pm10_monitored ?? true,
-                is_pm25_monitored: s.is_pm25_monitored ?? true,
-                is_co_monitored: s.is_co_monitored ?? true,
-                is_pop_monitored: !!s.is_pop_monitored,
-                is_voc_monitored: !!s.is_voc_monitored,
-                is_hap_monitored: !!s.is_hap_monitored,
-                is_co2_monitored: !!s.is_co2_monitored,
-                is_o2_monitored: !!s.is_o2_monitored,
-                report_number: s.report_number || "",
-            }));
+            const mappedStacks: EIAStackInput[] = savedDisclosure.stacks.map((s) => {
+                const cleanLimits = s.permitted_limits ? { ...s.permitted_limits } : undefined;
+                if (cleanLimits) {
+                    delete cleanLimits.custom_limits;
+                }
+                const cleanReadings: EIAReadingInput[] =
+                    s.readings && s.readings.length > 0
+                        ? s.readings.map((r) => {
+                              const cleanReading = { ...r };
+                              delete cleanReading.custom_gases;
+                              return cleanReading;
+                          })
+                        : [createCleanReading()];
+
+                return {
+                    attached_unit: s.attached_unit || "Sponge iron / DRI",
+                    stack_title: s.stack_title || "Industrial Stack",
+                    operating_hours_per_year: s.operating_hours_per_year || 0,
+                    permitted_limits: cleanLimits || {
+                        permitted_flow_rate: { value: 150000, unit: "nm3_per_hour" },
+                        permitted_limit_nox: { value: 400, unit: "mg_per_nm3" },
+                        permitted_limit_sox: { value: 200, unit: "mg_per_nm3" },
+                        permitted_limit_pm: { value: 50, unit: "mg_per_nm3" },
+                        permitted_limit_pm10: { value: 50, unit: "mg_per_nm3" },
+                        permitted_limit_pm25: { value: 30, unit: "mg_per_nm3" },
+                        permitted_limit_co: { value: 100, unit: "mg_per_nm3" },
+                    },
+                    readings: cleanReadings,
+                    is_nox_monitored: s.is_nox_monitored ?? true,
+                    is_sox_monitored: s.is_sox_monitored ?? true,
+                    is_pm_monitored: s.is_pm_monitored ?? true,
+                    is_pm10_monitored: s.is_pm10_monitored ?? true,
+                    is_pm25_monitored: s.is_pm25_monitored ?? true,
+                    is_co_monitored: s.is_co_monitored ?? true,
+                    is_pop_monitored: !!s.is_pop_monitored,
+                    is_voc_monitored: !!s.is_voc_monitored,
+                    is_hap_monitored: !!s.is_hap_monitored,
+                    is_co2_monitored: !!s.is_co2_monitored,
+                    is_o2_monitored: !!s.is_o2_monitored,
+                    report_number: s.report_number || "",
+                };
+            });
             setStacks(mappedStacks);
             setComputedResult(savedDisclosure);
         }
@@ -416,7 +424,7 @@ function EiaAirEmissionsContent() {
                             unit: "mg_per_nm3",
                         },
                     } : {}),
-                    custom_limits: s.permitted_limits?.custom_limits || {},
+                    custom_limits: {},
                 },
                 readings: s.readings.map((r) => {
                     const readingObj: EIAReadingInput = {
@@ -480,18 +488,6 @@ function EiaAirEmissionsContent() {
                     if (isO2) {
                         const o2 = toPercentOrNull(r.o2_percent);
                         if (o2 !== null) readingObj.o2_percent = o2;
-                    }
-
-                    // Dynamic custom gases
-                    if (r.custom_gases && Object.keys(r.custom_gases).length > 0) {
-                        const cleanCustomGases: Record<string, any> = {};
-                        for (const [gasName, gasVal] of Object.entries(r.custom_gases)) {
-                            const parsed = toPollutantOrNull((gasVal as any)?.value ?? gasVal);
-                            if (parsed !== null) cleanCustomGases[gasName] = parsed;
-                        }
-                        if (Object.keys(cleanCustomGases).length > 0) {
-                            readingObj.custom_gases = cleanCustomGases;
-                        }
                     }
 
                     return readingObj;
@@ -659,48 +655,6 @@ function EiaAirEmissionsContent() {
 
             readings[readingIdx] = reading;
             stack.readings = readings;
-            next[stackIdx] = stack;
-            return next;
-        });
-    };
-
-    // Custom Gas Limits Handlers
-    const handleAddCustomGas = (stackIdx: number, gasName: string) => {
-        if (!gasName.trim()) return;
-        const key = gasName.trim().toLowerCase();
-        setStacks((prev) => {
-            const next = [...prev];
-            const stack = JSON.parse(JSON.stringify(next[stackIdx]));
-            if (!stack.permitted_limits) stack.permitted_limits = {};
-            if (!stack.permitted_limits.custom_limits) stack.permitted_limits.custom_limits = {};
-            stack.permitted_limits.custom_limits[key] = { value: 25, unit: "mg_per_nm3" };
-
-            // Add to all readings of this stack
-            stack.readings = stack.readings.map((r: EIAReadingInput) => ({
-                ...r,
-                custom_gases: {
-                    ...(r.custom_gases || {}),
-                    [key]: { value: 15, unit: "mg_per_nm3" },
-                },
-            }));
-
-            next[stackIdx] = stack;
-            return next;
-        });
-    };
-
-    const handleRemoveCustomGas = (stackIdx: number, gasKey: string) => {
-        setStacks((prev) => {
-            const next = [...prev];
-            const stack = JSON.parse(JSON.stringify(next[stackIdx]));
-            if (stack.permitted_limits?.custom_limits) {
-                delete stack.permitted_limits.custom_limits[gasKey];
-            }
-            stack.readings = stack.readings.map((r: EIAReadingInput) => {
-                const updated = { ...(r.custom_gases || {}) };
-                delete updated[gasKey];
-                return { ...r, custom_gases: updated };
-            });
             next[stackIdx] = stack;
             return next;
         });
@@ -881,7 +835,6 @@ function EiaAirEmissionsContent() {
                         {stacks.map((stack, stackIdx) => {
                             const currentUnit = stack.attached_unit || "Sponge iron / DRI";
                             const presetsForUnit = presetsData?.presets?.[currentUnit] || DEFAULT_STACK_PRESETS[currentUnit] || [];
-                            const customGasesList = Object.keys(stack.permitted_limits?.custom_limits || {});
 
                             // Monitored Flags: Core criteria (NOx, SOx, PM) are mandatory statutory pollutants
                             const isNox = true;
@@ -1091,37 +1044,6 @@ function EiaAirEmissionsContent() {
                                                     Permitted Regulatory Limits (Specified Once Per Stack)
                                                 </span>
                                             </div>
-                                            {/* Add Custom Gas Input */}
-                                            <div className="flex items-center gap-1.5">
-                                                <input
-                                                    id={`custom-gas-input-${stackIdx}`}
-                                                    type="text"
-                                                    placeholder="Gas name (e.g. nh3, hf, cl2)"
-                                                    className="h-7 rounded border border-outline-variant bg-white px-2 text-[11px] font-mono text-on-surface"
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === "Enter") {
-                                                            e.preventDefault();
-                                                            const input = e.currentTarget;
-                                                            handleAddCustomGas(stackIdx, input.value);
-                                                            input.value = "";
-                                                        }
-                                                    }}
-                                                />
-                                                <Button
-                                                    variant="secondary"
-                                                    size="sm"
-                                                    type="button"
-                                                    onClick={() => {
-                                                        const el = document.getElementById(`custom-gas-input-${stackIdx}`) as HTMLInputElement | null;
-                                                        if (el && el.value) {
-                                                            handleAddCustomGas(stackIdx, el.value);
-                                                            el.value = "";
-                                                        }
-                                                    }}
-                                                    className="h-7 px-2 text-[10px] font-semibold">
-                                                    + Add Custom Limit
-                                                </Button>
-                                            </div>
                                         </div>
 
                                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -1255,39 +1177,6 @@ function EiaAirEmissionsContent() {
                                                     />
                                                 </div>
                                             )}
-
-                                            {/* Custom Gases Limit Inputs */}
-                                            {customGasesList.map((gasKey) => (
-                                                <div key={gasKey} className="space-y-1 bg-white p-2.5 rounded-lg border border-outline-variant/40 relative">
-                                                    <div className="flex items-center justify-between">
-                                                        <label className="text-[10px] font-bold text-indigo-700">
-                                                            {gasKey.toUpperCase()} Limit (mg/Nm3)
-                                                        </label>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleRemoveCustomGas(stackIdx, gasKey)}
-                                                            className="text-error hover:text-error/80 text-[10px] cursor-pointer">
-                                                            ×
-                                                        </button>
-                                                    </div>
-                                                    <input
-                                                        type="number"
-                                                        step="any"
-                                                        placeholder="25"
-                                                        value={stack.permitted_limits?.custom_limits?.[gasKey]?.value || ""}
-                                                        onChange={(e) => {
-                                                            setStacks((prev) => {
-                                                                const next = [...prev];
-                                                                const s = JSON.parse(JSON.stringify(next[stackIdx]));
-                                                                s.permitted_limits.custom_limits[gasKey].value = e.target.value;
-                                                                next[stackIdx] = s;
-                                                                return next;
-                                                            });
-                                                        }}
-                                                        className="w-full h-8 rounded border border-outline-variant bg-white px-2 py-0.5 font-mono text-xs font-semibold text-indigo-900 focus:ring-1 focus:ring-indigo-500"
-                                                    />
-                                                </div>
-                                            ))}
                                         </div>
                                     </div>
 
@@ -1628,50 +1517,6 @@ function EiaAirEmissionsContent() {
                                                                     />
                                                                 </div>
                                                             )}
-
-                                                            {/* Custom Gas Readings (e.g. NH3, HF, etc.) */}
-                                                            {customGasesList.map((gasKey) => {
-                                                                const customVal = reading.custom_gases?.[gasKey]?.value !== undefined && reading.custom_gases?.[gasKey]?.value !== ""
-                                                                    ? Number(reading.custom_gases[gasKey].value)
-                                                                    : null;
-                                                                const customLimit = pLimits?.custom_limits?.[gasKey]?.value
-                                                                    ? Number(pLimits.custom_limits[gasKey].value)
-                                                                    : null;
-                                                                const isCustomExceeded = customVal !== null && customLimit !== null && customVal > customLimit;
-
-                                                                return (
-                                                                    <div key={gasKey} className="space-y-1">
-                                                                        <label className="text-[10px] font-semibold text-indigo-700 block">
-                                                                            {gasKey.toUpperCase()} (mg/Nm3)
-                                                                        </label>
-                                                                        <input
-                                                                            type="number"
-                                                                            step="any"
-                                                                            placeholder="18"
-                                                                            value={reading.custom_gases?.[gasKey]?.value ?? ""}
-                                                                            onChange={(e) => {
-                                                                                const val = e.target.value;
-                                                                                setStacks((prev) => {
-                                                                                    const next = [...prev];
-                                                                                    const s = JSON.parse(JSON.stringify(next[stackIdx]));
-                                                                                    if (!s.readings[readingIdx].custom_gases) {
-                                                                                        s.readings[readingIdx].custom_gases = {};
-                                                                                    }
-                                                                                    s.readings[readingIdx].custom_gases[gasKey] = {
-                                                                                        value: val,
-                                                                                        unit: "mg_per_nm3",
-                                                                                    };
-                                                                                    next[stackIdx] = s;
-                                                                                    return next;
-                                                                                });
-                                                                            }}
-                                                                            className={`w-full h-8.5 rounded-lg border px-2.5 py-1 font-mono text-xs font-semibold ${
-                                                                                isCustomExceeded ? "border-error bg-error/10 text-error font-bold" : "border-indigo-200 bg-white text-indigo-900"
-                                                                            }`}
-                                                                        />
-                                                                    </div>
-                                                                );
-                                                            })}
                                                         </div>
                                                     </div>
                                                 );

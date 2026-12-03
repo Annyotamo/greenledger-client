@@ -65,71 +65,154 @@ const mounted: Mounted = (g.__wlMounted ??= new WeakMap());
 function start(root: HTMLElement) {
     const { env, dispose } = createSandbox(root);
     const html = document.documentElement;
-    let smooth: Lenis | null = null; // set once Lenis exists, so closing the intro can resume it
-    // Intro loader (the design's "Loader" block, which the port leaves out of runtime.js). It runs here at mount rather than inside
-    // run(), which waits for lottie, so close / Esc / "Don't show again" work from the first frame and a short video can't end unheard.
-    // The page underneath stays locked until it closes.
+    let smooth: Lenis | null = null; // set once Lenis exists, so closing the loader can resume it
+    let stopped = false;
+    // the page's own effects (runtime.js, the hero video) wait for the loader's 100% moment: started earlier, their set-up work
+    // stalls the loader's frames; at 100% only the leaf and the breath are running, and those are composited (performance)
+    let pageGo = () => {};
+    const pageReady = new Promise<void>((r) => (pageGo = r));
+    // Loader (the design's "Loader" block, which the port leaves out of runtime.js): the GreenLedger mark builds itself from its real
+    // parts while the page loads. It runs here at mount rather than inside run(), which waits for lottie, so it tracks loading from the
+    // first frame. It follows the fonts and the hero video, shows at least 2.8s and at most 6s, once per visit (sessionStorage;
+    // ?loader replays it); Esc skips. The page underneath stays locked until it closes.
     const loader = root.querySelector<HTMLElement>("#loader");
-    const intro = loader?.querySelector<HTMLVideoElement>("#introVid");
-    let introOpen = false;
-    if (loader && intro) {
-        const KEY = "gl_dont_show_intro_video";
-        let skip = false;
+    let loaderOpen = false;
+    if (loader) {
+        const KEY = "gl_loader_seen";
+        const q = new URLSearchParams(location.search);
+        let seen = false;
         try {
-            skip = localStorage.getItem(KEY) === "true";
+            seen = sessionStorage.getItem(KEY) === "1";
         } catch {}
-        const close = () => {
-            if (!introOpen) return;
-            introOpen = false;
-            intro.pause();
-            loader.classList.add("hide");
-            html.style.overflow = "";
-            smooth?.start();
-            env.setTimeout(() => loader.remove(), 420);
-        };
-        if (location.search.includes("nointro")) loader.remove();
-        else {
-            introOpen = true;
+        if (q.has("nointro") || (seen && !q.has("loader"))) {
+            loader.remove();
+            pageGo();
+        } else {
+            loaderOpen = true;
             html.style.overflow = "hidden";
-            if (skip) {
-                loader.classList.add("quick");
-                env.setTimeout(close, 450);
-            } else {
-                const box = loader.querySelector<HTMLInputElement>("#dontShow")!;
-                const prog = loader.querySelector<HTMLElement>("#introProg")!;
-                box.onchange = () => {
-                    try {
-                        if (box.checked) localStorage.setItem(KEY, "true");
-                        else localStorage.removeItem(KEY);
-                    } catch {}
-                };
-                loader.querySelector<HTMLElement>("#closeIntro")!.onclick = close;
-                intro.onended = intro.onerror = close;
-                intro.querySelector("source:last-of-type")!.addEventListener("error", close);
-                intro.ontimeupdate = () => {
-                    if (intro.duration) prog.style.width = `${(intro.currentTime / intro.duration) * 100}%`;
-                };
-                env.addEventListener("keydown", (e: Event) => {
-                    const { key } = e as KeyboardEvent;
-                    if (introOpen && (key === "Escape" || key === " ")) {
-                        e.preventDefault();
-                        close();
+            root.classList.add("ld-on"); // hides the page beneath until the sheet starts closing
+            loader.classList.add("go"); // the opening choreography starts now that the page is interactive, so it never freezes mid-way
+            const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+            const num = loader.querySelector<HTMLElement>("#ldNum")!;
+            const mark = loader.querySelector<HTMLElement>(".ld-mark")!;
+            const t0 = performance.now(),
+                MIN = 2800,
+                MAX = 6000;
+            let done = 0,
+                ready = false,
+                shown = 0,
+                closing = false,
+                dots = 0,
+                el = 0,
+                last = 0;
+            const tick = () => {
+                if (++done >= 2) ready = true;
+            };
+            document.fonts.ready.then(tick);
+            const hv = root.querySelector<HTMLVideoElement>(".hero video");
+            if (hv && hv.readyState < 2) {
+                hv.addEventListener("loadeddata", tick, { once: true });
+                hv.addEventListener("error", tick, { once: true });
+            } else tick();
+            // data dots: one per 5% of progress, from a random point around the page into a bar (bar centres in % of the logo frame)
+            const BARS = [
+                    [36.1, 49.5],
+                    [43.3, 42.8],
+                    [51.5, 37.6],
+                    [59.6, 34.9],
+                ],
+                COL = ["#7fa58a", "#d9a441", "#9fb9d6", "#c8735a"];
+            const spawn = () => {
+                const k = dots++ % 4;
+                if (reduce) return;
+                const d = document.createElement("i");
+                d.className = "ld-dot";
+                d.style.cssText = `left:${BARS[k][0]}%;top:${BARS[k][1]}%;background:${COL[(k + dots) % 4]}`;
+                const a = Math.random() * Math.PI * 2,
+                    r = (0.75 + Math.random() * 0.55) * Math.max(innerWidth, innerHeight) * 0.4;
+                mark.appendChild(d);
+                d.animate(
+                    [
+                        { transform: `translate(${Math.cos(a) * r}px,${Math.sin(a) * r}px) scale(1.3)`, opacity: 0 },
+                        { opacity: 0.95, offset: 0.2 },
+                        { transform: "translate(0,0) scale(.35)", opacity: 0.9, offset: 0.9 },
+                        { transform: "translate(0,0) scale(0)", opacity: 0 },
+                    ],
+                    { duration: 1300 + Math.random() * 500, easing: "cubic-bezier(.55,0,.25,1)" },
+                ).onfinish = () => d.remove();
+            };
+            const close = () => {
+                if (closing) return;
+                closing = true;
+                try {
+                    sessionStorage.setItem(KEY, "1");
+                } catch {}
+                loader.style.setProperty("--p", "1");
+                num.textContent = "100";
+                // the logo lands on the navbar's logo: offset and scale from centre to centre; the sheet's circle closes on the same point
+                const to = document.querySelector<HTMLElement>("nav.top .logo img");
+                if (to) {
+                    const a = mark.getBoundingClientRect(),
+                        b = to.getBoundingClientRect(),
+                        bx = b.left + b.width / 2,
+                        by = b.top + b.height / 2;
+                    loader.style.setProperty("--fx", `${bx - (a.left + a.width / 2)}px`);
+                    loader.style.setProperty("--fy", `${by - (a.top + a.height / 2)}px`);
+                    loader.style.setProperty("--fs", (b.width / a.width).toFixed(3));
+                    loader.style.setProperty("--cx", `${bx}px`);
+                    loader.style.setProperty("--cyc", `${by}px`);
+                    // the exit disc (shrunk on the compositor) is centred there and reaches the farthest corner
+                    loader.style.setProperty("--r2", `${2 * Math.hypot(Math.max(bx, innerWidth - bx), Math.max(by, innerHeight - by)) + 2}px`);
+                }
+                loader.classList.add("out");
+                root.classList.remove("ld-on");
+                pageGo();
+                loaderOpen = false;
+                html.style.overflow = "";
+                smooth?.start();
+                env.setTimeout(() => loader.remove(), 1800);
+            };
+            env.addEventListener("keydown", (e: Event) => {
+                if ((e as KeyboardEvent).key === "Escape" && !closing) close();
+            });
+            const frame = (now: number) => {
+                if (closing) return;
+                // el counts only time the loader actually animated (each frame adds at most 50ms), so a busy main thread pauses the
+                // climb instead of making it jump; the real-time cap (MAX) still ends it
+                el += last ? Math.min(now - last, 50) : 16;
+                last = now;
+                const fin = (ready && el > MIN) || now - t0 > MAX;
+                // while loading, creep toward 90% (each finished task lifts the ceiling); once ready, run quickly to 100%
+                const target = fin ? 1 : Math.min(0.9, (el / MIN) * 0.9, 0.2 + 0.35 * done + (el / MAX) * 0.3); // never faster than a steady climb over MIN
+                shown += (target - shown) * (fin ? 0.07 : 0.035);
+                if (reduce) shown = target;
+                loader.style.setProperty("--p", shown.toFixed(4));
+                num.textContent = String(Math.round(shown * 100));
+                const want = Math.floor(shown * 20);
+                while (dots < want) spawn();
+                if (fin && shown > 0.995) {
+                    if (reduce) close();
+                    else {
+                        loader.classList.add("full");
+                        // hand-off, staggered so the loader never stalls: the leaf and the breath start first (composited), the page's
+                        // effects start 180ms later, and the page beneath gets its first paint under the still-opaque sheet before the flight
+                        env.setTimeout(pageGo, 180);
+                        env.setTimeout(() => root.classList.remove("ld-on"), 1000);
+                        env.setTimeout(close, 2300);
                     }
-                });
-                // React doesn't emit the `muted` attribute in server HTML, so autoplay needs it set here; if the browser still
-                // refuses to autoplay, skip the intro rather than leave a frozen frame over the page
-                intro.muted = true;
-                intro.play().catch((e: DOMException) => e.name === "NotAllowedError" && close());
-                if (intro.ended || intro.error) close();
-            }
+                    return;
+                }
+                env.requestAnimationFrame(frame);
+            };
+            env.requestAnimationFrame(frame);
         }
-    }
+    } else pageGo();
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     // smooth scrolling for this page only; anchors routes the nav's #section links through it, and nested scroll areas
     // (pricing card backs) keep their own scroll. Reduced-motion visitors keep native scrolling.
     const lenis = reduced ? null : new Lenis({ anchors: true, allowNestedScroll: true });
     smooth = lenis;
-    if (lenis && introOpen) lenis.stop();
+    if (lenis && loaderOpen) lenis.stop();
     if (lenis) {
         // Lenis's autoRaf ticks every frame forever, which kept the page repainting at display rate (~38% main thread when idle).
         // Run frames only from a scroll input (wheel/touch, or a click that may start an anchor scroll) until Lenis settles.
@@ -148,19 +231,21 @@ function start(root: HTMLElement) {
     const city = root.querySelector<HTMLVideoElement>(".hero .paperVid");
     if (city && !reduced) {
         city.muted = true;
-        new env.IntersectionObserver(([e]) => (e.isIntersecting ? city.play().catch(() => {}) : city.pause())).observe(city);
+        pageReady.then(() => {
+            if (!stopped) new env.IntersectionObserver(([e]) => (e.isIntersecting ? city.play().catch(() => {}) : city.pause())).observe(city);
+        });
     }
     const mono = getComputedStyle(root).getPropertyValue("--font-jetbrains").trim() || "monospace";
-    let stopped = false;
     let lottie: Awaited<NonNullable<typeof lottieReady>> | null = null;
-    lottieReady!.then((l) => {
+    Promise.all([lottieReady!, pageReady]).then(([l]) => {
         if (stopped) return;
         lottie = l;
         run({ ...env, lottie: l, ASSET: runtimeAsset, MONO: `${mono},monospace`, INDIA });
     });
     return () => {
         stopped = true;
-        if (introOpen) html.style.overflow = ""; // leaving the page mid-intro must not leave the next page unscrollable
+        if (loaderOpen) html.style.overflow = ""; // leaving the page mid-load must not leave the next page unscrollable
+        root.classList.remove("ld-on");
         lenis?.destroy();
         dispose();
         lottie?.destroy();
@@ -236,32 +321,46 @@ export default function WatercolorLanding() {
                 </defs>
             </svg>
 
-            {/* intro loader: video, "don't show again", Esc/Space to skip, progress strip */}
-            <div id="loader" role="dialog" aria-label="Intro video">
-                <div className="ctrl">
-                    <label>
-                        <input type="checkbox" id="dontShow" /> Don&apos;t show again
-                    </label>
-                    <button className="x" id="closeIntro" aria-label="Close intro">
-                        ✕
-                    </button>
-                </div>
-                <div className="frame">
-                    <video id="introVid" muted playsInline preload="auto">
-                        <source src="/GL%20video%20improved.mp4" type="video/mp4" />
-                        <source src="/api/media/landing-intro" type="video/mp4" />
-                    </video>
-                    <div className="prog">
-                        <i id="introProg"></i>
+            {/* loader: the GreenLedger mark builds itself from its real parts (public/loader) while the page loads; once per visit */}
+            <div id="loader" role="status" aria-live="polite" aria-label="Loading GreenLedger">
+                <div className="ld-sheet" aria-hidden="true"></div>
+                <div className="ld-glow" aria-hidden="true"></div>
+                <div className="ld-stage" aria-hidden="true">
+                    <svg className="ld-arc" viewBox="0 0 100 100">
+                        <circle className="trk" cx="50" cy="50" r="49" />
+                        <circle className="val" cx="50" cy="50" r="49" pathLength={1} />
+                    </svg>
+                    <div className="ld-mark">
+                        <img className="gl-globe" src="/loader/globe.png" alt="" />
+                        <img className="gl-seams" src="/loader/seams.png" alt="" />
+                        <img className="gl-bar" src="/loader/bar1.png" alt="" style={cssVars({ "--k": 0, "--t": 42.8, "--b": 56.2 })} />
+                        <img className="gl-bar" src="/loader/bar2.png" alt="" style={cssVars({ "--k": 1, "--t": 34.8, "--b": 50.8 })} />
+                        <img className="gl-bar" src="/loader/bar3.png" alt="" style={cssVars({ "--k": 2, "--t": 28, "--b": 47.2 })} />
+                        <img className="gl-bar" src="/loader/bar4.png" alt="" style={cssVars({ "--k": 3, "--t": 31.8, "--b": 38 })} />
+                        <img className="gl-leaf" src="/loader/leaf.png" alt="" />
                     </div>
                 </div>
-                <div className="spin">
-                    <div className="ring"></div>
-                    <span className="mono" style={{ color: "var(--moss)" }}>
-                        GreenLedger
-                    </span>
+                <div className="ld-word" aria-hidden="true">
+                    {"GreenLedger".split("").map((c, i) => (
+                        <span key={i} style={cssVars({ "--i": i })}>
+                            {c}
+                        </span>
+                    ))}
+                </div>
+                <p className="ld-std" aria-hidden="true">
+                    GHG Protocol · EU CBAM · SEBI BRSR
+                </p>
+                <div className="ld-num" aria-hidden="true">
+                    <b id="ldNum">0</b>
+                    <small>%</small>
                 </div>
             </div>
+            <noscript>
+                <style>{"#loader{display:none}"}</style>
+            </noscript>
+            {/* a repeat visit in the same session hides the loader before hydration, so it never flashes (a head style, not an
+                attribute on the loader, so React's hydration sees the markup it rendered) */}
+            <script dangerouslySetInnerHTML={{ __html: "try{var q=location.search;if(q.indexOf('nointro')>-1||(sessionStorage.getItem('gl_loader_seen')==='1'&&q.indexOf('loader')<0))document.head.insertAdjacentHTML('beforeend','<style>#loader{display:none}</style>')}catch(e){}" }} />
 
             <SiteNav home />
 

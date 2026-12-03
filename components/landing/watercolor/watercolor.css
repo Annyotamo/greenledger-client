@@ -52,18 +52,66 @@
 @keyframes swapIn{from{opacity:0;transform:translateY(15px)}to{opacity:1;transform:none}}
 
 /* ================= LOADER ================= */
-.wl #loader{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(246,241,231,.72);backdrop-filter:blur(10px);transition:opacity .4s}
-.wl #loader.hide{opacity:0;pointer-events:none}
-.wl #loader .frame{position:relative;width:min(1000px,92vw);aspect-ratio:16/9;max-height:80vh;border-radius:6px;overflow:hidden;background:#111;box-shadow:0 30px 70px -20px rgba(40,30,10,.5);border:1px solid var(--rule)}
-.wl #loader video{width:100%;height:100%;object-fit:cover}
-.wl #loader .prog{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.15)}
-.wl #loader .prog i{display:block;height:100%;width:0;background:var(--sage);filter:url(#bleed)}
-.wl #loader .ctrl{position:absolute;top:22px;right:28px;display:flex;gap:10px;align-items:center}
-.wl #loader label{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--rule);padding:6px 14px;border-radius:999px;font-family:var(--font-jetbrains);font-size:.72rem;cursor:pointer}
-.wl #loader .x{width:34px;height:34px;border-radius:50%;background:var(--card);border:1px solid var(--rule);font-size:1rem}
-.wl #loader .spin{display:none;flex-direction:column;align-items:center;gap:14px}
-.wl #loader.quick .frame,.wl #loader.quick .ctrl{display:none}
-.wl #loader.quick .spin{display:flex}
+/* ---------- loader: the GreenLedger mark builds itself from its real parts (public/loader/*.png, each in the logo's 500x500 frame;
+   stacked they are the logo exactly). The globe sweeps round like a written G and ends on its arrow; data dots fly into the four red
+   bars, which fill with loading progress (--p, 0..1) while a thin arc traces it; at 100% the leaf grows and the mark takes one breath;
+   the logo then flies to its place in the navbar as the sheet closes onto it. ---------- */
+@property --sweep{syntax:'<angle>';inherits:false;initial-value:0deg}
+.wl #loader{--p:0;--mk:min(196px,44vw);--cy:calc(50% - 70px);position:fixed;inset:0;z-index:10000;background:var(--paper);color:var(--ink);overflow:hidden}
+.wl #loader>*{position:absolute;left:50%;translate:-50% 0;margin:0}
+/* while the loader is up the page beneath is hidden, so the browser doesn't paint what nobody can see (it shows again as the sheet closes) */
+.wl.ld-on>*:not(#loader){visibility:hidden}
+.wl #loader .ld-glow{will-change:transform,opacity;top:var(--cy);width:calc(var(--mk)*2.5);aspect-ratio:1;translate:-50% -50%;border-radius:50%;
+  background:radial-gradient(closest-side,rgba(127,165,138,.24),rgba(159,185,214,.1) 55%,transparent);transform:scale(calc(.55 + var(--p)*.45));opacity:calc(.35 + var(--p)*.65);transition:transform .6s cubic-bezier(.22,1,.36,1)}
+.wl #loader .ld-stage{top:var(--cy);width:calc(var(--mk)*1.34);aspect-ratio:1;translate:-50% -50%}
+/* the progress arc, starting at twelve o'clock */
+.wl #loader .ld-arc{position:absolute;inset:0;width:100%;height:100%;rotate:-90deg;overflow:visible}
+.wl #loader .ld-arc circle{fill:none;stroke-width:.6}
+.wl #loader .ld-arc .trk{stroke:rgba(31,42,42,.08)}
+.wl #loader .ld-arc .val{stroke:var(--moss);stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:calc(1 - var(--p))} /* no transition: --p is already eased by the script, and a transition restarted every frame never catches up */
+.wl #loader .ld-mark{will-change:transform;position:absolute;left:50%;top:50%;width:var(--mk);height:var(--mk);translate:-50% -50%}
+.wl #loader.go .ld-mark{animation:ldSettle .8s cubic-bezier(.3,1.5,.5,1) 1.95s both}
+.wl #loader .ld-mark img{position:absolute;inset:0;width:100%;height:100%}
+/* globe: revealed counter-clockwise from the G's opening (top right), so it is written round and finishes on the arrow */
+.wl #loader .gl-globe{-webkit-mask-image:conic-gradient(from 40deg at 50% 46.5%,transparent calc(360deg - var(--sweep)),#000 0);mask-image:conic-gradient(from 40deg at 50% 46.5%,transparent calc(360deg - var(--sweep)),#000 0);
+}
+.wl #loader.go .gl-globe{animation:ldSweep 1.9s cubic-bezier(.65,0,.35,1) .2s forwards}
+/* bars: each fills upward from its own foot, one after another, hidden until its turn */
+.wl #loader .gl-bar{--q:clamp(0,calc(var(--p)*1.55 - var(--k)*.17),1);opacity:min(1,calc(var(--q)*14));clip-path:inset(calc((var(--t) + (var(--b) - var(--t))*(1 - var(--q)))*1%) 0 0 0);
+  transition:clip-path .7s cubic-bezier(.3,1.25,.5,1),opacity .3s cubic-bezier(.22,1,.36,1)}
+/* data dots: collected from around the page into the bars (made by the script) */
+.wl #loader .ld-dot{position:absolute;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;pointer-events:none;will-change:transform,opacity}
+/* leaf and the white seams arrive at 100%: the leaf grows from its stem with a small spring */
+.wl #loader .gl-leaf{will-change:transform;transform-origin:35% 62%;transform:scale(0) rotate(-16deg);transition:transform 1.1s cubic-bezier(.3,1.4,.5,1)}
+.wl #loader .gl-seams{will-change:opacity;opacity:0;transition:opacity .5s cubic-bezier(.22,1,.36,1) .2s}
+.wl #loader.full .gl-leaf{transform:none}
+.wl #loader.full .gl-seams{opacity:1}
+.wl #loader.full .ld-mark{animation:ldBreath 1.2s cubic-bezier(.22,1,.36,1) .8s both}
+.wl #loader .ld-word{top:calc(var(--cy) + var(--mk)*.67 + 18px);display:flex;font:400 clamp(30px,3.4vw,40px)/1 var(--font-fraunces),serif;letter-spacing:-.025em;overflow:hidden;padding-bottom:.12em}
+.wl #loader .ld-word span{display:inline-block;transform:translateY(110%)}
+.wl #loader.go .ld-word span{animation:ldRise 1.1s cubic-bezier(.22,1,.36,1) both;animation-delay:calc(.9s + var(--i)*50ms)}
+.wl #loader .ld-std{top:calc(var(--cy) + var(--mk)*.67 + 72px);white-space:nowrap;font:400 12px/16px var(--font-jetbrains),monospace;letter-spacing:.04em;color:var(--ink-soft);opacity:0}
+.wl #loader.go .ld-std{animation:ldFade 1s cubic-bezier(.22,1,.36,1) 1.6s both}
+.wl #loader .ld-num{top:calc(var(--cy) + var(--mk)*.67 + 104px);display:flex;align-items:baseline;gap:1px;font:400 15px/1 var(--font-fraunces),serif;color:var(--ink-soft);font-variant-numeric:lining-nums tabular-nums}
+.wl #loader .ld-num small{font-size:11px}
+/* exit: the logo flies to the navbar; the sheet closes in a circle onto the same spot */
+.wl #loader .ld-sheet{display:none;left:var(--cx,50%);top:var(--cyc,50%);width:var(--r2,300vmax);height:var(--r2,300vmax);translate:-50% -50%;border-radius:50%;background:var(--paper);will-change:transform}
+.wl #loader.out{pointer-events:none;background:transparent}
+.wl #loader.out .ld-sheet{display:block;animation:ldShrink 1.35s cubic-bezier(.76,0,.24,1) .15s both}
+.wl #loader.out .ld-mark{animation:none;transform:translate(var(--fx,0),var(--fy,0)) scale(var(--fs,1));opacity:0;transition:transform 1.3s cubic-bezier(.76,0,.24,1),opacity .25s ease-out 1.25s}
+.wl #loader.out .ld-glow,.wl #loader.out .ld-arc,.wl #loader.out .ld-dot{opacity:0;transition:opacity .3s cubic-bezier(.22,1,.36,1)}
+.wl #loader.out .ld-word,.wl #loader.out .ld-std,.wl #loader.out .ld-num{opacity:0;translate:-50% -8px;transition:opacity .3s cubic-bezier(.22,1,.36,1),translate .4s cubic-bezier(.22,1,.36,1)}
+@keyframes ldSweep{to{--sweep:360deg}}
+@keyframes ldSettle{0%{scale:1}40%{scale:.965}100%{scale:1}}
+@keyframes ldBreath{0%,100%{scale:1}45%{scale:1.045}}
+@keyframes ldRise{from{transform:translateY(110%)}to{transform:none}}
+@keyframes ldFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes ldShrink{from{transform:scale(1)}to{transform:scale(0)}}
+/* the standards line is held visible by its fade-in animation, so its exit is an animation too */
+.wl #loader.out .ld-std{animation:ldOut .3s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes ldOut{from{opacity:1}to{opacity:0;transform:translateY(-8px)}}
+@media (max-width:560px){.wl #loader .ld-std{font-size:11px}}
+@media (prefers-reduced-motion:reduce){.wl #loader,.wl #loader *{animation:none!important;transition:opacity .3s!important}.wl #loader .gl-globe{-webkit-mask-image:none;mask-image:none}.wl #loader .ld-word span{transform:none}.wl #loader .ld-std{opacity:1}.wl #loader.out{opacity:0}}
 .wl .spin .ring{width:52px;height:52px;border-radius:50%;border:4px solid var(--sage);border-top-color:transparent;animation:rot 1s linear infinite;filter:url(#watercolor-sm)}
 @keyframes rot{to{transform:rotate(360deg)}}
 

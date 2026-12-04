@@ -120,12 +120,12 @@ export default function BrsrPage() {
                             <article className="bs-row" key={s.title}>
                                 <h3>{s.title}</h3>
                                 <div className="bs-col b">
-                                    <small>Before GreenLedger</small>
+                                    <small>Before GreenLedger™</small>
                                     <h4>{s.before[0]}</h4>
                                     <p>{s.before[1]}</p>
                                 </div>
                                 <div className="bs-col a">
-                                    <small>After GreenLedger</small>
+                                    <small>After GreenLedger™</small>
                                     <h4>{s.after[0]}</h4>
                                     <p>{s.after[1]}</p>
                                 </div>

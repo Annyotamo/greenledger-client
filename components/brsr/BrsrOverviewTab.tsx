@@ -68,7 +68,7 @@ export function BrsrOverviewTab({
                             Statutory Filing Engine &amp; Executive Overview
                         </h2>
                         <p className="text-xs text-slate-300 leading-relaxed">
-                            GreenLedger compiles, cross-verifies, and formats all non-financial and sustainability metrics conforming to SEBI BRSR guidelines. Fuel and electricity logs automatically power Principle 6 emissions and energy intensity formulas.
+                            GreenLedger™ compiles, cross-verifies, and formats all non-financial and sustainability metrics conforming to SEBI BRSR guidelines. Fuel and electricity logs automatically power Principle 6 emissions and energy intensity formulas.
                         </p>
                     </div>
 

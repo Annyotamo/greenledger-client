@@ -23,12 +23,12 @@ export async function generateMetadata({ params }: PageProps) {
 
     if (!article) {
         return {
-            title: "Insight Not Found | GreenLedger",
+            title: "Insight Not Found | GreenLedger™",
         };
     }
 
     return {
-        title: `${article.title} | GreenLedger Insights`,
+        title: `${article.title} | GreenLedger™ Insights`,
         description: article.excerpt,
         openGraph: {
             title: article.title,
@@ -104,7 +104,7 @@ export default async function InsightArticlePage({ params }: PageProps) {
                                     {article.author}
                                 </p>
                                 <p className="text-xs text-slate-500 mt-0.5 leading-none">
-                                    GreenLedger Research Team
+                                    GreenLedger™ Research Team
                                 </p>
                             </div>
                         </div>

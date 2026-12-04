@@ -158,7 +158,7 @@ export function LwgMedalSimulatorView() {
             {saveSuccess && (
                 <div className="flex items-center gap-2.5 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-xs font-semibold text-emerald-800 animate-fade-in shadow-2xs">
                     <MaterialIcon name="check_circle" size="sm" className="text-emerald-600" />
-                    <span>Official Audit Result successfully recorded in GreenLedger.</span>
+                    <span>Official Audit Result successfully recorded in GreenLedger™.</span>
                 </div>
             )}
 

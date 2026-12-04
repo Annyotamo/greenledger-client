@@ -80,7 +80,7 @@ export default function CookieConsentOverlay() {
                             Cookie Preferences
                         </h3>
                         <p className="mt-1.5 text-xs md:text-sm leading-relaxed text-slate-600">
-                            We use cookies to secure your sessions, verify identity, and analyze our traffic to optimize your GreenLedger experience.
+                            We use cookies to secure your sessions, verify identity, and analyze our traffic to optimize your GreenLedger™ experience.
                         </p>
                     </div>
                 </div>

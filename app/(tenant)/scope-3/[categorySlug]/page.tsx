@@ -4,7 +4,7 @@ import { ProtectedRoute } from "@/components/rbac/ProtectedRoute";
 import type { FeatureKey } from "@/lib/rbac/types";
 
 export const metadata: Metadata = {
-    title: "Scope 3 Category Details | GreenLedger ESG",
+    title: "Scope 3 Category Details | GreenLedger™ ESG",
     description: "GHG Protocol Scope 3 category details and activity breakdown.",
 };
 

@@ -315,7 +315,7 @@ export default function ArticleReader({ article }: ArticleReaderProps) {
                                 </div>
                                 <h4 className="text-sm font-bold tracking-tight">Need defensible data?</h4>
                                 <p className="text-xs text-emerald-100/90 mt-1 leading-normal">
-                                    See how GreenLedger handles compliance-grade ESG reporting.
+                                    See how GreenLedger™ handles compliance-grade ESG reporting.
                                 </p>
                                 <Link
                                     href="/#cta"

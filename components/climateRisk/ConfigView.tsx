@@ -37,7 +37,7 @@ export function ConfigView() {
                 </div>
                 <p className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-[12px] text-on-surface-variant">
                     <MaterialIcon name="visibility" size="sm" />
-                    Read only. The GreenLedger methodology lead publishes new versions from the platform admin.
+                    Read only. The GreenLedger™ methodology lead publishes new versions from the platform admin.
                 </p>
             </div>
 

@@ -68,7 +68,7 @@ function MfaPasswordModal({
                     </div>
 
                     <p className="mt-4 font-sans text-xs leading-relaxed text-on-surface-variant">
-                        To {targetState ? "enable" : "disable"} two-factor authentication on your account, please confirm your current GreenLedger account password.
+                        To {targetState ? "enable" : "disable"} two-factor authentication on your account, please confirm your current GreenLedger™ account password.
                     </p>
 
                     <form

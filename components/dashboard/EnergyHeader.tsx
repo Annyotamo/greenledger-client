@@ -20,7 +20,7 @@ export function EnergyHeader({ reportingPeriod, facilitiesCount }: EnergyHeaderP
                 <div className="space-y-4">
                     <div className="space-y-1">
                         <div className="font-sans text-[11px] font-semibold tracking-wider text-secondary uppercase">
-                            GreenLedger • Energy Module {facilitiesCount ? `• ${facilitiesCount} Facilities` : ""}
+                            GreenLedger™ • Energy Module {facilitiesCount ? `• ${facilitiesCount} Facilities` : ""}
                         </div>
                         <h1 className="text-headline-lg font-bold tracking-tight text-primary font-display">
                             Energy Consumption Dashboard

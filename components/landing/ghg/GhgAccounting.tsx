@@ -213,7 +213,7 @@ export default function GhgAccounting() {
                             </h2>
                             <p>
                                 The value chain as the GHG Protocol divides it: eight upstream categories for what you buy and how it reaches you, seven downstream for what happens
-                                after your products leave the gate. Categories marked “Built-in calculator” have a dedicated calculator in GreenLedger.
+                                after your products leave the gate. Categories marked “Built-in calculator” have a dedicated calculator in GreenLedger™.
                             </p>
                         </div>
                         <div className="s3-cols">

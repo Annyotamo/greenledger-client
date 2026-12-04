@@ -467,7 +467,7 @@ function Sources({ data }: { data: AssessmentDetail }) {
     const sources = [
         { name: "ThinkHazard! (GFDRR)", use: `Hazard level per district · ${ok} of ${latest.length} districts fetched in the latest run`, credit: "Hazard levels CC-BY", href: "https://thinkhazard.org/en/about" },
         { name: `NGFS long-term scenarios, ${data.carbon_prices[0]?.ngfs_phase}`, use: "Carbon price per scenario and year", credit: "Free and public; phase cited", href: "https://www.ngfs.net/ngfs-scenarios-portal/" },
-        { name: "GreenLedger GHG engine", use: `Scope 1 and 2 per facility, FY ${data.assessment.reporting_year}`, credit: "Internal", href: null },
+        { name: "GreenLedger™ GHG engine", use: `Scope 1 and 2 per facility, FY ${data.assessment.reporting_year}`, credit: "Internal", href: null },
         { name: "Analyst input", use: "Revenue, district matches, CCTS coverage and CBAM exporter flags", credit: "Internal", href: null },
     ];
     return (

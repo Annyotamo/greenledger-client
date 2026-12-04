@@ -45,7 +45,7 @@ export default function LoginPage() {
                                 Secure access · audit ready by design
                             </p>
                             <h1 className="mt-5 text-balance text-3xl font-extrabold leading-[1.08] tracking-tight text-white [text-shadow:0_2px_28px_rgba(0,0,0,0.35)] sm:text-4xl">
-                                Sign in to GreenLedger
+                                Sign in to GreenLedger™
                             </h1>
                             <p className="mt-4 max-w-xl text-pretty text-sm leading-relaxed text-emerald-50/90 sm:text-base">
                                 Your workspace for ESG reporting, carbon accounting, and traceability presented with

@@ -166,7 +166,7 @@ export function Sidebar() {
                         {!collapsed && (
                             <div className="flex flex-col justify-center min-w-0 overflow-hidden text-left">
                                 <h1 className="text-lg font-bold tracking-tight text-primary font-display leading-tight truncate">
-                                    GreenLedger
+                                    GreenLedger™
                                 </h1>
                                 <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.12em] text-on-surface-variant/70 leading-tight mt-0.5 truncate">
                                     GHG ACCOUNTING

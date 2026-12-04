@@ -32,7 +32,7 @@ export const INSIGHTS_ARTICLES: Article[] = [
         published: "June 2026",
         category: "ESG Reporting & Carbon Accounting",
         readTime: "18 min read",
-        author: "GreenLedger Research Team",
+        author: "GreenLedger™ Research Team",
         excerpt: "As ESG reporting transitions to a regulated business function, organizations are discovering that generating words with AI is easy. Generating trusted numbers is the real challenge.",
         coverImage: "/insights/demo_insight_image.jpg",
         sections: [

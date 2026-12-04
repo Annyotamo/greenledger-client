@@ -544,7 +544,7 @@ export default function BulkUploadFuelPage() {
                             <ul className="text-[11px] space-y-2 text-on-surface-variant list-disc pl-4">
                                 <li>
                                     <span className="font-semibold text-on-surface">Facility Code / Name:</span>
-                                    Registered GreenLedger identifier.
+                                    Registered GreenLedger™ identifier.
                                 </li>
                                 <li>
                                     <span className="font-semibold text-on-surface">Usage Type:</span>

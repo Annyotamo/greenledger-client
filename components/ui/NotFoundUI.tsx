@@ -155,7 +155,7 @@ export default function NotFoundUI() {
 
             {/* Footer Signature */}
             <footer className="relative z-10 w-full max-w-7xl text-center text-xs font-mono text-emerald-500/40 pb-2">
-                © {new Date().getFullYear()} GreenLedger ESG Reporting & Carbon Accounting. All rights reserved.
+                © {new Date().getFullYear()} GreenLedger™ ESG Reporting & Carbon Accounting. All rights reserved.
             </footer>
         </main>
     );

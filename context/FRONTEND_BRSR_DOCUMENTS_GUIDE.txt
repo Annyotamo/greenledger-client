@@ -1,0 +1,931 @@
+================================================================================
+   GREENLEDGER ESG SERVER — BRSR SUPPORTING DOCUMENTS & RBAC FRONTEND GUIDE
+================================================================================
+Target Audience: Frontend Engineers & Frontend AI Agents
+API Base URL:    /api/v1
+Last Updated:    2026-12-04
+Backend Version: 1.0.0 (Alembic head: i4d5e6f7a8b9)
+
+--------------------------------------------------------------------------------
+TABLE OF CONTENTS
+--------------------------------------------------------------------------------
+1. OVERVIEW OF NEW BACKEND CHANGES
+2. GLOBAL CONVENTIONS: AUTH, RBAC, ENVELOPE & UPSERT SEMANTICS
+3. STEP 1: S3 FILE UPLOAD & DOWNLOAD/VIEW ENDPOINTS
+4. STEP 2: DOCUMENT FIELD CONTRACT & URL VALIDATION RULES
+5. STEP 3: BRSR SECTION C (P1–P5, P7–P9 SOCIAL & GOVERNANCE) API
+6. STEP 4: BRSR PRINCIPLE 6 STATUTORY DISCLOSURE API
+7. STEP 5: OTHER BRSR ENDPOINTS AFFECTED BY RBAC & PDF RENDERING
+8. COMPLETE TYPESCRIPT TYPES (COPY-PASTE READY)
+9. COMPLETE ERROR CODE & STATUS REFERENCE
+10. FRONTEND IMPLEMENTATION CHECKLIST & GOTCHAS
+
+================================================================================
+1. OVERVIEW OF NEW BACKEND CHANGES
+================================================================================
+The backend now supports attaching S3-uploaded supporting document URLs to all
+BRSR principle disclosures across Section C (Principles 1, 2, 3, 4, 5, 7, 8, 9)
+and Principle 6 (Statutory Disclosure), plus unified RBAC, audit trails, and
+PDF inclusion:
+
+1.1 `documents` Field Added to Section C Principles (P1–P5, P7–P9)
+    - Each of the 8 principle objects inside `BRSRSectionCSaveInput`:
+        * `principle_1_ethics`
+        * `principle_2_products`
+        * `principle_3_employees`
+        * `principle_4_stakeholders`
+        * `principle_5_human_rights`
+        * `principle_7_policy`
+        * `principle_8_inclusive_growth`
+        * `principle_9_consumer_value`
+      now accepts `documents`.
+    - Input flexibility: The backend accepts EITHER a single URL string
+      (`"https://..."`) OR an array of URL strings (`["https://...", ...]`) OR
+      `null` / omitted.
+    - Normalized output: Always persisted and returned as `string[]` (empty array
+      `[]` when none). Legacy rows in PostgreSQL that lack `"documents"` in JSONB
+      are automatically normalized to `"documents": []` on `GET`.
+
+1.2 `documents` Field Added to Principle 6 Statutory Disclosure
+    - `BRSRStatutoryDisclosureSaveInput` (`PUT /api/v1/tenant/brsr/statutory-disclosure`)
+      and `BRSRStatutoryDisclosureRecordResponse` (`GET` / `PUT`) now include a
+      top-level `documents` field with the exact same `string | string[] | null`
+      input acceptance and `string[]` normalized output.
+    - Backed by a new JSONB column `brsr_statutory_disclosures.documents`
+      (migration `i4d5e6f7a8b9`).
+
+1.3 S3-First Upload Flow (Two-Step Pattern)
+    - BRSR endpoints do NOT accept multipart `FormData` directly.
+    - First, upload each file via `POST /api/v1/tenant/upload/s3`.
+    - Take the returned `data.url` (or `data.view_url`, or its `/api/v1/tenant/files/...`
+      path) and attach it inside the principle's `documents` field on `PUT`.
+
+1.4 RBAC Write Protection Enforced on All BRSR `PUT` Endpoints
+    - Previously, `tenant_brsr_router` only checked `READ` permission on `brsr`.
+    - Now ALL BRSR `PUT` endpoints enforce `AccessLevel.WRITE` on `FeatureKey.BRSR`:
+        * `PUT /api/v1/tenant/brsr/section-a`
+        * `PUT /api/v1/tenant/brsr/section-b`
+        * `PUT /api/v1/tenant/brsr/section-c`
+        * `PUT /api/v1/tenant/brsr/statutory-disclosure`
+        * `PUT /api/v1/tenant/brsr/water-disclosure`
+        * `PUT /api/v1/tenant/brsr/waste` and `PUT /api/v1/tenant/brsr/waste-disclosure`
+        * `PUT /api/v1/tenant/brsr/air` and `PUT /api/v1/tenant/brsr/air-disclosure`
+    - Users with `brsr: "read"` (e.g., `AUDITOR`) can still `GET` and export
+      reports/PDFs, but receive `403 AUTH_PERMISSION_DENIED` on `PUT`.
+
+1.5 Audit Trail Logging
+    - Saving Section A, Section B, Section C, or Statutory Disclosure now records
+      an immutable `AuditLog` entry with event type `BRSR_DISCLOSURE_SAVED` and
+      actor identity (`current_user.id`, `current_user.email`).
+
+1.6 Automated PDF Rendering
+    - Both:
+        * `GET`/`POST /api/v1/tenant/brsr/full-report/pdf` (Master SEBI Annexure II PDF)
+        * `GET`/`POST /api/v1/tenant/brsr/principle-6/pdf` (Principle 6 PDF)
+      now automatically render numbered supporting document URLs under each
+      corresponding principle (P1–P5, P7–P9 in Master PDF; P6 in both P6 PDF and
+      Master PDF) whenever `documents` is non-empty.
+
+================================================================================
+2. GLOBAL CONVENTIONS: AUTH, RBAC, ENVELOPE & UPSERT SEMANTICS
+================================================================================
+2.1 Authentication Header
+    Authorization: Bearer <access_token>
+
+2.2 RBAC Permissions (`FeatureKey.BRSR = "brsr"`)
+    Check the user's effective permissions from `GET /api/v1/user/auth/permissions`:
+      - `effective_permissions.brsr === "none"`  -> Hide BRSR UI; all BRSR endpoints return 403.
+      - `effective_permissions.brsr === "read"`  -> Read-only view (GET + PDF/Excel export allowed; disable Save/Upload UI).
+      - `effective_permissions.brsr === "write"` or `"admin"` -> Full read + upload + save (`PUT`).
+
+    Default Role Mapping:
+      - `TENANT_OWNER`, `TENANT_ADMIN`: `admin`
+      - `ESG_TEAM`: `write`
+      - `AUDITOR`: `read`
+      - `FACILITY_HEAD`: `none`
+      (Individual users may have `custom_permissions` overrides.)
+
+2.3 Standard JSON Response Envelope (`APIResponse<T>`)
+    Every JSON endpoint wraps payloads in:
+    {
+      "success": boolean,          // true when 200 <= status_code < 300
+      "status_code": number,
+      "message": string,
+      "data": T | null,
+      "error": {
+        "error_code": string,
+        "detail": string | null,
+        "validation": Array<{
+          "location": string,
+          "location_parts": Array<string | number>,
+          "position": number | null,
+          "message": string,
+          "type": string,
+          "expected": string | null,
+          "context": Record<string, unknown>,
+          "body_snippet"?: string
+        }> | null
+      } | null,
+      "method": string,
+      "path": string,
+      "timestamp": string          // ISO-8601 UTC timestamp
+    }
+
+2.4 CRITICAL: `PUT` Endpoints Perform Full-Record Upsert
+    `PUT /api/v1/tenant/brsr/section-c` and
+    `PUT /api/v1/tenant/brsr/statutory-disclosure` are FULL-OBJECT upserts
+    keyed by `(tenant_id, reporting_period_id)`.
+    - Omitting a principle object (e.g., omitting `principle_2_products`) or
+      omitting fields inside a principle object causes Pydantic to populate
+      default values and OVERWRITE the stored JSONB column for that period!
+    - ALWAYS load the existing record via `GET` first, merge the user's edits
+      (and updated `documents` array) into the full payload in frontend state,
+      and send the complete payload on `PUT`.
+
+2.5 Reporting Period Lock Semantics
+    If the selected `reporting_period_id` has `period_status` equal to `"locked"`
+    or `"archived"`, all `PUT` requests fail with `400 BRSR_PERIOD_LOCKED`.
+    Frontend should treat locked/archived periods as read-only in the UI.
+
+================================================================================
+3. STEP 1: S3 FILE UPLOAD & DOWNLOAD/VIEW ENDPOINTS
+================================================================================
+3.1 Upload File to Tenant S3 Bucket
+--------------------------------------------------------------------------------
+Endpoint: POST /api/v1/tenant/upload/s3
+Auth:     Bearer JWT (any active authenticated tenant user)
+Content-Type: multipart/form-data
+
+Query Parameters:
+  - `folder` (string, optional): Subfolder under `tenants/{tenant_id}/`.
+    Recommended conventions for BRSR:
+      * `brsr/section-c/p1` ... `brsr/section-c/p9`
+      * `brsr/statutory-p6`
+    (Any clean folder string is accepted; slashes are normalized.)
+
+FormData Body:
+  - `file` (File, REQUIRED): The file to upload.
+
+Backend Limits (`S3Service`):
+  - Max file size: 10 MB (`10 * 1024 * 1024` bytes). Exceeding returns `413 FILE_TOO_LARGE`.
+  - Notes on MIME types: `S3Service.MAX_FILE_SIZE` is enforced in `validate_file()`.
+    Standard supported types in `S3Service.ALLOWED_MIME_TYPES` are:
+      * `application/pdf`
+      * `image/png`, `image/jpeg`, `image/jpg`
+      * `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (.xlsx)
+      * `application/vnd.ms-excel` (.xls)
+      * `application/octet-stream`
+    Keep client-side file picker restricted to `.pdf,.png,.jpg,.jpeg,.xlsx,.xls`
+    and `<= 10 MB` for best UX.
+
+Success Response (`201 Created`):
+{
+  "success": true,
+  "status_code": 201,
+  "message": "Success",
+  "data": {
+    "object_key": "tenants/9f8a.../brsr/section-c/p1/550e8400-e29b-41d4-a716-446655440000.pdf",
+    "url": "https://api.example.com/api/v1/tenant/files/download/dGVuYW50cy8...",
+    "view_url": "https://api.example.com/api/v1/tenant/files/view/dGVuYW50cy8..."
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/tenant/upload/s3",
+  "timestamp": "2026-12-04T07:40:00.000000Z"
+}
+
+Which URL should the frontend store in `documents`?
+  - Use `data.url` (permanent download link) or `data.view_url` (permanent inline
+    browser view link) — both are permanent, non-expiring URLs and both pass
+    BRSR document URL validation.
+  - Recommendation: Store `data.url` (or `data.view_url` if previewing inline is
+    preferred). Note that if you need to preview in browser from `data.url`, you
+    can also swap `/files/download/` <-> `/files/view/` on the same encoded key,
+    or store `data.view_url` directly.
+
+3.2 Stream/Download or View Uploaded File
+--------------------------------------------------------------------------------
+Endpoint (Download): GET /api/v1/tenant/files/download/{encoded_key}?filename=optional_name
+Endpoint (Inline):   GET /api/v1/tenant/files/view/{encoded_key}?filename=optional_name
+Auth:                No Bearer dependency on these two file streaming routes
+                     (access relies on the unguessable base64-encoded S3 object key).
+Response:            200 OK `StreamingResponse` with `Content-Type` and
+                     `Content-Disposition: attachment` (download) or `inline` (view).
+Errors:
+  - `400 Bad Request` (`error_code: "BAD_REQUEST"`, detail: `"Invalid download token"` or `"Invalid view token"`)
+
+Upload Error Responses:
+  - `401 AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED` / `AUTH_SESSION_REVOKED`
+  - `413 FILE_TOO_LARGE` (`"File size exceeds allowed limit."`)
+  - `503 STORAGE_UPLOAD_FAILED` (`"Could not upload file to storage."`)
+  - `422 VALIDATION_ERROR` (missing `file` field)
+
+================================================================================
+4. STEP 2: DOCUMENT FIELD CONTRACT & URL VALIDATION RULES
+================================================================================
+Every supported principle object (P1–P5, P7–P9) and the Principle 6 Statutory
+Disclosure payload shares the exact same `documents` validator
+(`BRSRDocumentUrlList`):
+
+4.1 Accepted Input Shapes (`documents` on `PUT`)
+  - Single string:
+      `"documents": "https://api.example.com/api/v1/tenant/files/download/abc123"`
+      -> Stored & returned as:
+      `"documents": ["https://api.example.com/api/v1/tenant/files/download/abc123"]`
+  - Array of strings:
+      `"documents": ["https://.../doc1.pdf", "https://.../doc2.pdf"]`
+      -> Stored & returned as:
+      `"documents": ["https://.../doc1.pdf", "https://.../doc2.pdf"]`
+  - `null` or omitted:
+      `"documents": null` or omitted
+      -> Stored & returned as:
+      `"documents": []`
+  - Empty array `[]`:
+      -> Clears all attached documents for that principle (`"documents": []`).
+
+4.2 Validation Rules Enforced by Backend (Pydantic `BeforeValidator`)
+  1. Type must be `string`, `string[]` (JSON array of strings), or `null`.
+     Numbers, objects, booleans, or arrays containing non-strings fail with `422`.
+  2. Leading/trailing whitespace is trimmed automatically.
+  3. Empty/blank strings (`""`, `"   "`) are REJECTED (`422`), including inside arrays.
+  4. Strings containing internal whitespace (`"https://a.com/my file.pdf"`) are REJECTED (`422`).
+     (Note: `/api/v1/tenant/upload/s3` encodes keys into base64 URL-safe tokens
+     with zero whitespace.)
+  5. Max URL length: `2048` characters per URL.
+  6. Max documents per principle/section: `50` items.
+  7. Allowed URL formats:
+     a) Full `http://` or `https://` URL with a non-empty host (`netloc`), e.g.:
+        `https://api.greenledger.in/api/v1/tenant/files/download/dGVu...`
+     b) Relative tenant file path returned by this API:
+        `/api/v1/tenant/files/download/<non-empty-token>`
+        `/api/v1/tenant/files/view/<non-empty-token>`
+     Any other scheme (`javascript:`, `data:`, `file:`, `ftp:`) or plain text
+     (`"invoice.pdf"`, `"not a url"`) is REJECTED (`422`).
+  8. Order-preserving deduplication: Duplicate identical URLs in the same array
+     are silently collapsed while preserving first-seen order.
+
+4.3 Response Shape (`documents` on `GET` & `PUT` Responses)
+  - ALWAYS `string[]` (never `null`, never a bare `string`).
+
+================================================================================
+5. STEP 3: BRSR SECTION C (P1–P5, P7–P9 SOCIAL & GOVERNANCE) API
+================================================================================
+
+5.1 GET Section C Disclosure
+--------------------------------------------------------------------------------
+Endpoint: GET /api/v1/tenant/brsr/section-c?reporting_period_id={uuid}
+RBAC:     Requires `brsr >= read`
+Headers:  Authorization: Bearer <token>
+Query Params:
+  - `reporting_period_id` (UUID, REQUIRED)
+
+Success Response (`200 OK`, when record exists):
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Section C draft loaded successfully",
+  "data": {
+    "id": "b1a7c9c2-1111-4444-8888-1234567890ab",
+    "tenant_id": "22222222-3333-4444-5555-666666666666",
+    "reporting_period_id": "33333333-4444-5555-6666-777777777777",
+    "financial_year_label": "FY 2024-25",
+    "principle_1_ethics": {
+      "fines_penalties_inr": "0",
+      "anti_corruption_cases_count": 0,
+      "conflict_of_interest_complaints_count": 0,
+      "disciplinary_action_cases_count": 0,
+      "anti_bribery_training_coverage_percent": "100",
+      "documents": [
+        "https://api.example.com/api/v1/tenant/files/download/dGVu..."
+      ]
+    },
+    "principle_2_products": {
+      "rd_capex_esg_percent": "4.5",
+      "lca_conducted_projects_count": 3,
+      "recycled_input_materials_percent": "22.0",
+      "epr_plan_implemented": true,
+      "sustainable_sourcing_percent": "35.0",
+      "documents": []
+    },
+    "principle_3_employees": {
+      "health_and_safety_coverage_percent": "100",
+      "minimum_wages_compliant": true,
+      "maternity_benefits_availed_count": 12,
+      "paternity_benefits_availed_count": 8,
+      "unionized_workforce_percent": "40",
+      "median_safety_training_hours": "16",
+      "lost_time_injury_frequency_rate": "0.18",
+      "documents": []
+    },
+    "principle_4_stakeholders": {
+      "consultation_channels": ["Townhalls", "CSR Boards"],
+      "vulnerable_groups_identified": true,
+      "vulnerable_groups_engagement_summary": "Quarterly community reviews.",
+      "documents": []
+    },
+    "principle_5_human_rights": {
+      "employees_trained_on_human_rights_percent": "95",
+      "minimum_wages_paid_percent": "100",
+      "discrimination_cases_count": 0,
+      "sexual_harassment_cases_count": 0,
+      "child_labor_cases_count": 0,
+      "forced_labor_cases_count": 0,
+      "documents": [
+        "https://api.example.com/api/v1/tenant/files/download/hr1...",
+        "https://api.example.com/api/v1/tenant/files/download/hr2..."
+      ]
+    },
+    "principle_7_policy": {
+      "trade_association_memberships": ["CII", "FICCI"],
+      "anti_competitive_conduct_cases_count": 0,
+      "public_policy_advocacy_summary": "Submitted industry whitepaper on decarbonization.",
+      "documents": []
+    },
+    "principle_8_inclusive_growth": {
+      "social_impact_assessments_count": 2,
+      "resettlement_and_rehabilitation_cases_count": 0,
+      "direct_csr_beneficiaries_count": 15000,
+      "preferential_procurement_msme_percent": "18.5",
+      "local_sourcing_percent": "42.0",
+      "documents": []
+    },
+    "principle_9_consumer_value": {
+      "data_privacy_complaints_count": 0,
+      "cyber_security_incidents_count": 0,
+      "product_recalls_count": 0,
+      "delivery_and_quality_complaints_count": 1,
+      "customer_satisfaction_survey_score": "91.5",
+      "cyber_security_policy_in_place": true,
+      "documents": []
+    },
+    "status": "draft",
+    "verified_by": null,
+    "verified_at": null,
+    "created_at": "2026-12-04T07:00:00Z",
+    "updated_at": "2026-12-04T07:45:00Z"
+  },
+  "error": null,
+  "method": "GET",
+  "path": "/api/v1/tenant/brsr/section-c",
+  "timestamp": "2026-12-04T07:46:00Z"
+}
+
+Success Response (`200 OK`, when no record exists yet for this period):
+{
+  "success": true,
+  "status_code": 200,
+  "message": "No Section C disclosure found for this period",
+  "data": null,
+  "error": null,
+  "method": "GET",
+  "path": "/api/v1/tenant/brsr/section-c",
+  "timestamp": "2026-12-04T07:46:00Z"
+}
+
+5.2 PUT (Save/Upsert) Section C Disclosure
+--------------------------------------------------------------------------------
+Endpoint: PUT /api/v1/tenant/brsr/section-c
+RBAC:     Requires `brsr >= write` (`TENANT_OWNER`, `TENANT_ADMIN`, `ESG_TEAM`, or custom `brsr: "write"`)
+Headers:  Authorization: Bearer <token>
+          Content-Type: application/json
+
+Request Body (`BRSRSectionCSaveInput`):
+  - `reporting_period_id`: UUID (REQUIRED)
+  - `financial_year_label`: string (default `"FY 2024-25"`)
+  - `status`: `"draft" | "submitted" | "verified" | "approved" | "rejected"` (default `"draft"`)
+  - `principle_1_ethics`: Principle1Ethics (optional, defaults applied if omitted)
+  - `principle_2_products`: Principle2Products (optional, defaults applied if omitted)
+  - `principle_3_employees`: Principle3Employees (optional, defaults applied if omitted)
+  - `principle_4_stakeholders`: Principle4Stakeholders (optional, defaults applied if omitted)
+  - `principle_5_human_rights`: Principle5HumanRights (optional, defaults applied if omitted)
+  - `principle_7_policy`: Principle7Policy (optional, defaults applied if omitted)
+  - `principle_8_inclusive_growth`: Principle8InclusiveGrowth (optional, defaults applied if omitted)
+  - `principle_9_consumer_value`: Principle9ConsumerValue (optional, defaults applied if omitted)
+
+Example Request (showing both single-string and multi-string `documents`):
+{
+  "reporting_period_id": "33333333-4444-5555-6666-777777777777",
+  "financial_year_label": "FY 2024-25",
+  "principle_1_ethics": {
+    "fines_penalties_inr": "0",
+    "anti_corruption_cases_count": 0,
+    "conflict_of_interest_complaints_count": 0,
+    "disciplinary_action_cases_count": 0,
+    "anti_bribery_training_coverage_percent": "100",
+    "documents": "https://api.example.com/api/v1/tenant/files/download/p1-code-of-conduct"
+  },
+  "principle_5_human_rights": {
+    "employees_trained_on_human_rights_percent": "95",
+    "minimum_wages_paid_percent": "100",
+    "discrimination_cases_count": 0,
+    "sexual_harassment_cases_count": 0,
+    "child_labor_cases_count": 0,
+    "forced_labor_cases_count": 0,
+    "documents": [
+      "https://api.example.com/api/v1/tenant/files/download/p5-posh-report",
+      "https://api.example.com/api/v1/tenant/files/view/p5-hr-policy"
+    ]
+  },
+  "status": "draft"
+}
+
+Success Response (`200 OK`):
+  Same shape as `GET /api/v1/tenant/brsr/section-c` (`APIResponse<BRSRSectionCRecordResponse>`),
+  with `message: "Section C disclosures saved successfully"` and every principle's
+  `documents` normalized to `string[]`.
+
+Error Responses for `PUT /api/v1/tenant/brsr/section-c`:
+  - `401 AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED` / `AUTH_SESSION_REVOKED`
+  - `403 AUTH_PERMISSION_DENIED` (e.g. `AUDITOR` / `FACILITY_HEAD` without `brsr: write`)
+  - `404 BRSR_REPORTING_PERIOD_NOT_FOUND` (period ID does not exist for tenant)
+  - `400 BRSR_PERIOD_LOCKED` (period is `locked` or `archived`)
+  - `422 VALIDATION_ERROR` (invalid UUID, negative counts, percent > 100, or invalid `documents` URL)
+
+================================================================================
+6. STEP 4: BRSR PRINCIPLE 6 STATUTORY DISCLOSURE API
+================================================================================
+
+6.1 GET Statutory Disclosure
+--------------------------------------------------------------------------------
+Endpoint: GET /api/v1/tenant/brsr/statutory-disclosure?reporting_period_id={uuid}
+RBAC:     Requires `brsr >= read`
+Headers:  Authorization: Bearer <token>
+Query Params:
+  - `reporting_period_id` (UUID, REQUIRED)
+
+Success Response (`200 OK`, when record exists):
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Statutory disclosure draft loaded successfully",
+  "data": {
+    "id": "e9c4b111-2222-4444-8888-abcdefabcdef",
+    "tenant_id": "22222222-3333-4444-5555-666666666666",
+    "reporting_period_id": "33333333-4444-5555-6666-777777777777",
+    "financial_year_label": "FY 2024-25",
+    "is_pat_designated_consumer": true,
+    "pat_targets_achieved": true,
+    "pat_remedial_action": null,
+    "has_zld_mechanism": true,
+    "zld_treatment_details": "RO + MEE zero liquid discharge plant across Unit 1.",
+    "has_ghg_reduction_projects": true,
+    "ghg_reduction_details": [
+      {
+        "project_name": "Rooftop Solar 2MW",
+        "project_type": "Renewable",
+        "implemented_year": "2024",
+        "reduction_tco2e": "1850.5",
+        "investment_inr": "95000000",
+        "description": "Captive solar installation"
+      }
+    ],
+    "waste_management_practices": "Co-processing hazardous sludge and 100% authorized recycling.",
+    "has_operations_in_sensitive_areas": false,
+    "sensitive_areas_details": null,
+    "eia_projects": [
+      {
+        "project_name": "Plant Expansion Phase II",
+        "eia_notification_no": "EC/2024/112",
+        "date_of_notification": "2024-06-15",
+        "conducted_by_accredited_agency": true,
+        "agency_name": "NABET Accredited Consultants Ltd",
+        "public_domain_url": "https://parivesh.nic.in/..."
+      }
+    ],
+    "is_compliant_environmental_laws": true,
+    "non_compliance_details": null,
+    "has_water_stress_operations": false,
+    "water_stress_details": null,
+    "documents": [
+      "https://api.example.com/api/v1/tenant/files/download/p6-consent-to-operate",
+      "https://api.example.com/api/v1/tenant/files/download/p6-pat-audit"
+    ],
+    "status": "draft",
+    "verified_by": null,
+    "verified_at": null,
+    "created_at": "2026-12-04T07:10:00Z",
+    "updated_at": "2026-12-04T07:50:00Z"
+  },
+  "error": null,
+  "method": "GET",
+  "path": "/api/v1/tenant/brsr/statutory-disclosure",
+  "timestamp": "2026-12-04T07:51:00Z"
+}
+
+Success Response (`200 OK`, when no record exists yet):
+  `data: null`, `message: "No statutory disclosure found for this period"`
+
+6.2 PUT (Save/Upsert) Statutory Disclosure
+--------------------------------------------------------------------------------
+Endpoint: PUT /api/v1/tenant/brsr/statutory-disclosure
+RBAC:     Requires `brsr >= write`
+Headers:  Authorization: Bearer <token>
+          Content-Type: application/json
+
+Request Body (`BRSRStatutoryDisclosureSaveInput`):
+  - `reporting_period_id`: UUID (REQUIRED)
+  - `financial_year_label`: string (1..100 chars, default `"FY 2024-25"`)
+  - `is_pat_designated_consumer`: boolean (default `false`)
+  - `pat_targets_achieved`: boolean | null (default `null`)
+  - `pat_remedial_action`: string | null (default `null`)
+  - `has_zld_mechanism`: boolean (default `false`)
+  - `zld_treatment_details`: string | null (default `null`)
+  - `has_ghg_reduction_projects`: boolean (default `false`)
+  - `ghg_reduction_details`: GHGReductionProjectItem[] | null (default `null`)
+  - `waste_management_practices`: string | null (default `null`)
+  - `has_operations_in_sensitive_areas`: boolean (default `false`)
+  - `sensitive_areas_details`: SensitiveAreaOperationItem[] | null (default `null`)
+  - `eia_projects`: EIAProjectItem[] | null (default `null`)
+  - `is_compliant_environmental_laws`: boolean (default `true`)
+  - `non_compliance_details`: EnvironmentalNonComplianceItem[] | null (default `null`)
+  - `has_water_stress_operations`: boolean (default `false`)
+  - `water_stress_details`: WaterStressOperationItem[] | null (default `null`)
+  - `documents`: string | string[] | null (default `[]`)   <-- NEW
+  - `status`: ActivityStatus (default `"draft"`)
+
+Success Response (`200 OK`):
+  Same shape as `GET /api/v1/tenant/brsr/statutory-disclosure`, with
+  `message: "Statutory disclosure saved successfully"` and `documents: string[]`.
+
+Error Responses:
+  Same as Section C `PUT` (`401`, `403`, `404 BRSR_REPORTING_PERIOD_NOT_FOUND`,
+  `400 BRSR_PERIOD_LOCKED`, `422 VALIDATION_ERROR`).
+
+================================================================================
+7. STEP 5: OTHER BRSR ENDPOINTS AFFECTED BY RBAC & PDF RENDERING
+================================================================================
+7.1 RBAC `require_write(FeatureKey.BRSR)` Added to All Other BRSR `PUT` Endpoints:
+  - `PUT /api/v1/tenant/brsr/section-a`
+  - `PUT /api/v1/tenant/brsr/section-b`
+  - `PUT /api/v1/tenant/brsr/water-disclosure`
+  - `PUT /api/v1/tenant/brsr/waste`
+  - `PUT /api/v1/tenant/brsr/waste-disclosure`
+  - `PUT /api/v1/tenant/brsr/air`
+  - `PUT /api/v1/tenant/brsr/air-disclosure`
+  All `GET` and `POST` report computation/export routes remain accessible to
+  users with `brsr >= read`.
+
+7.2 PDF Exports Automatically Include Principle Supporting Documents:
+  - `GET /api/v1/tenant/brsr/full-report/pdf?reporting_period_id={uuid}`
+  - `POST /api/v1/tenant/brsr/full-report/pdf`
+      Body: `{ "reporting_period_id": "<uuid>", "turnover_inr"?: string | number | null }`
+      -> Renders `documents` under each of P1–P5, P7–P9 AND Principle 6.
+  - `GET /api/v1/tenant/brsr/principle-6/pdf?reporting_period_id={uuid}`
+  - `POST /api/v1/tenant/brsr/principle-6/pdf`
+      Body: `{ "reporting_period_id": "<uuid>", "turnover_inr"?: string | number | null }`
+      -> Renders `documents` from `brsr_statutory_disclosures` under Principle 6.
+  Both return `200 OK` binary `application/pdf` (`StreamingResponse`).
+
+================================================================================
+8. COMPLETE TYPESCRIPT TYPES (COPY-PASTE READY)
+================================================================================
+
+export type ActivityStatus =
+  | "draft"
+  | "submitted"
+  | "verified"
+  | "approved"
+  | "rejected";
+
+/** Input allows single URL string, array of URL strings, or null/undefined. */
+export type BRSRDocumentsInput = string | string[] | null;
+
+/** Backend always normalizes and returns string[]. */
+export type BRSRDocumentsOutput = string[];
+
+export interface TenantS3UploadResponseData {
+  object_key: string;
+  url: string;
+  view_url: string;
+}
+
+export interface APIErrorPayload {
+  error_code: string;
+  detail: string | null;
+  validation: Array<{
+    location: string;
+    location_parts: Array<string | number>;
+    position: number | null;
+    message: string;
+    type: string;
+    expected: string | null;
+    context: Record<string, unknown>;
+    body_snippet?: string;
+  }> | null;
+}
+
+export interface APIResponse<T> {
+  success: boolean;
+  status_code: number;
+  message: string;
+  data: T;
+  error: APIErrorPayload | null;
+  method: string;
+  path: string;
+  timestamp: string;
+}
+
+// --- Section C Principles (Input & Output) ---
+// Note: Pydantic serializes Decimal values as strings (e.g. "100", "0.24") in JSON responses
+// and accepts numbers or numeric strings in JSON requests.
+
+export interface Principle1Ethics<TDoc = BRSRDocumentsOutput> {
+  fines_penalties_inr: string | number; // >= 0, default "0"
+  anti_corruption_cases_count: number; // int >= 0, default 0
+  conflict_of_interest_complaints_count: number; // int >= 0, default 0
+  disciplinary_action_cases_count: number; // int >= 0, default 0
+  anti_bribery_training_coverage_percent: string | number; // 0..100, default "100"
+  documents: TDoc;
+}
+
+export interface Principle2Products<TDoc = BRSRDocumentsOutput> {
+  rd_capex_esg_percent: string | number; // 0..100, default "0"
+  lca_conducted_projects_count: number; // int >= 0, default 0
+  recycled_input_materials_percent: string | number; // 0..100, default "0"
+  epr_plan_implemented: boolean; // default true
+  sustainable_sourcing_percent: string | number; // 0..100, default "0"
+  documents: TDoc;
+}
+
+export interface Principle3Employees<TDoc = BRSRDocumentsOutput> {
+  health_and_safety_coverage_percent: string | number; // 0..100, default "100"
+  minimum_wages_compliant: boolean; // default true
+  maternity_benefits_availed_count: number; // int >= 0, default 0
+  paternity_benefits_availed_count: number; // int >= 0, default 0
+  unionized_workforce_percent: string | number; // 0..100, default "0"
+  median_safety_training_hours: string | number; // >= 0, default "0"
+  lost_time_injury_frequency_rate: string | number; // >= 0, default "0"
+  documents: TDoc;
+}
+
+export interface Principle4Stakeholders<TDoc = BRSRDocumentsOutput> {
+  consultation_channels: string[]; // default []
+  vulnerable_groups_identified: boolean; // default true
+  vulnerable_groups_engagement_summary: string | null; // default null
+  documents: TDoc;
+}
+
+export interface Principle5HumanRights<TDoc = BRSRDocumentsOutput> {
+  employees_trained_on_human_rights_percent: string | number; // 0..100, default "0"
+  minimum_wages_paid_percent: string | number; // 0..100, default "100"
+  discrimination_cases_count: number; // int >= 0, default 0
+  sexual_harassment_cases_count: number; // int >= 0, default 0
+  child_labor_cases_count: number; // int >= 0, default 0
+  forced_labor_cases_count: number; // int >= 0, default 0
+  documents: TDoc;
+}
+
+export interface Principle7Policy<TDoc = BRSRDocumentsOutput> {
+  trade_association_memberships: string[]; // default []
+  anti_competitive_conduct_cases_count: number; // int >= 0, default 0
+  public_policy_advocacy_summary: string | null; // default null
+  documents: TDoc;
+}
+
+export interface Principle8InclusiveGrowth<TDoc = BRSRDocumentsOutput> {
+  social_impact_assessments_count: number; // int >= 0, default 0
+  resettlement_and_rehabilitation_cases_count: number; // int >= 0, default 0
+  direct_csr_beneficiaries_count: number; // int >= 0, default 0
+  preferential_procurement_msme_percent: string | number; // 0..100, default "0"
+  local_sourcing_percent: string | number; // 0..100, default "0"
+  documents: TDoc;
+}
+
+export interface Principle9ConsumerValue<TDoc = BRSRDocumentsOutput> {
+  data_privacy_complaints_count: number; // int >= 0, default 0
+  cyber_security_incidents_count: number; // int >= 0, default 0
+  product_recalls_count: number; // int >= 0, default 0
+  delivery_and_quality_complaints_count: number; // int >= 0, default 0
+  customer_satisfaction_survey_score: string | number | null; // 0..100 | null
+  cyber_security_policy_in_place: boolean; // default true
+  documents: TDoc;
+}
+
+export interface BRSRSectionCSaveInput {
+  reporting_period_id: string;
+  financial_year_label?: string; // default "FY 2024-25"
+  principle_1_ethics?: Partial<Principle1Ethics<BRSRDocumentsInput>>;
+  principle_2_products?: Partial<Principle2Products<BRSRDocumentsInput>>;
+  principle_3_employees?: Partial<Principle3Employees<BRSRDocumentsInput>>;
+  principle_4_stakeholders?: Partial<Principle4Stakeholders<BRSRDocumentsInput>>;
+  principle_5_human_rights?: Partial<Principle5HumanRights<BRSRDocumentsInput>>;
+  principle_7_policy?: Partial<Principle7Policy<BRSRDocumentsInput>>;
+  principle_8_inclusive_growth?: Partial<Principle8InclusiveGrowth<BRSRDocumentsInput>>;
+  principle_9_consumer_value?: Partial<Principle9ConsumerValue<BRSRDocumentsInput>>;
+  status?: ActivityStatus; // default "draft"
+}
+
+export interface BRSRSectionCRecordResponse {
+  id: string;
+  tenant_id: string;
+  reporting_period_id: string;
+  financial_year_label: string;
+  principle_1_ethics: Principle1Ethics<BRSRDocumentsOutput>;
+  principle_2_products: Principle2Products<BRSRDocumentsOutput>;
+  principle_3_employees: Principle3Employees<BRSRDocumentsOutput>;
+  principle_4_stakeholders: Principle4Stakeholders<BRSRDocumentsOutput>;
+  principle_5_human_rights: Principle5HumanRights<BRSRDocumentsOutput>;
+  principle_7_policy: Principle7Policy<BRSRDocumentsOutput>;
+  principle_8_inclusive_growth: Principle8InclusiveGrowth<BRSRDocumentsOutput>;
+  principle_9_consumer_value: Principle9ConsumerValue<BRSRDocumentsOutput>;
+  status: ActivityStatus;
+  verified_by: string | null;
+  verified_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// --- Principle 6 Statutory Disclosure (Input & Output) ---
+
+export interface GHGReductionProjectItem {
+  project_name: string; // 1..200 chars
+  project_type?: string | null;
+  implemented_year?: string | null;
+  reduction_tco2e?: string | number | null; // >= 0
+  investment_inr?: string | number | null; // >= 0
+  description?: string | null;
+}
+
+export interface SensitiveAreaOperationItem {
+  location: string; // 1..250 chars
+  type_of_area: string; // 1..200 chars
+  clearance_obtained?: boolean; // default true
+  clearance_reference?: string | null;
+  conditions_complied?: boolean; // default true
+  corrective_actions?: string | null;
+}
+
+export interface EIAProjectItem {
+  project_name: string; // 1..250 chars
+  eia_notification_no: string; // 1..200 chars
+  date_of_notification?: string | null;
+  conducted_by_accredited_agency?: boolean; // default true
+  agency_name?: string | null;
+  public_domain_url?: string | null;
+}
+
+export interface EnvironmentalNonComplianceItem {
+  authority_name: string; // 1..200 chars
+  law_regulation: string; // 1..200 chars
+  case_details: string; // min 1 char
+  penalty_amount_inr?: string | number; // >= 0, default "0"
+  corrective_action_taken?: string | null;
+  has_appeal_been_preferred?: boolean; // default false
+}
+
+export interface WaterStressOperationItem {
+  facility_name: string; // 1..200 chars
+  location: string; // 1..200 chars
+  area_type: string; // 1..100 chars
+  withdrawal_kl?: string | number; // >= 0, default "0"
+  consumption_kl?: string | number; // >= 0, default "0"
+}
+
+export interface BRSRStatutoryDisclosureSaveInput {
+  reporting_period_id: string;
+  financial_year_label?: string; // 1..100 chars, default "FY 2024-25"
+  is_pat_designated_consumer?: boolean; // default false
+  pat_targets_achieved?: boolean | null;
+  pat_remedial_action?: string | null;
+  has_zld_mechanism?: boolean; // default false
+  zld_treatment_details?: string | null;
+  has_ghg_reduction_projects?: boolean; // default false
+  ghg_reduction_details?: GHGReductionProjectItem[] | null;
+  waste_management_practices?: string | null;
+  has_operations_in_sensitive_areas?: boolean; // default false
+  sensitive_areas_details?: SensitiveAreaOperationItem[] | null;
+  eia_projects?: EIAProjectItem[] | null;
+  is_compliant_environmental_laws?: boolean; // default true
+  non_compliance_details?: EnvironmentalNonComplianceItem[] | null;
+  has_water_stress_operations?: boolean; // default false
+  water_stress_details?: WaterStressOperationItem[] | null;
+  documents?: BRSRDocumentsInput; // default []
+  status?: ActivityStatus; // default "draft"
+}
+
+export interface BRSRStatutoryDisclosureRecordResponse {
+  id: string;
+  tenant_id: string;
+  reporting_period_id: string;
+  financial_year_label: string;
+  is_pat_designated_consumer: boolean;
+  pat_targets_achieved: boolean | null;
+  pat_remedial_action: string | null;
+  has_zld_mechanism: boolean;
+  zld_treatment_details: string | null;
+  has_ghg_reduction_projects: boolean;
+  ghg_reduction_details: GHGReductionProjectItem[] | null;
+  waste_management_practices: string | null;
+  has_operations_in_sensitive_areas: boolean;
+  sensitive_areas_details: SensitiveAreaOperationItem[] | null;
+  eia_projects: EIAProjectItem[] | null;
+  is_compliant_environmental_laws: boolean;
+  non_compliance_details: EnvironmentalNonComplianceItem[] | null;
+  has_water_stress_operations: boolean;
+  water_stress_details: WaterStressOperationItem[] | null;
+  documents: BRSRDocumentsOutput;
+  status: ActivityStatus;
+  verified_by: string | null;
+  verified_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+================================================================================
+9. COMPLETE ERROR CODE & STATUS REFERENCE
+================================================================================
+All error responses follow `APIResponse<null>` with `success: false` and `error`:
+
+HTTP 400 — `BRSR_PERIOD_LOCKED`
+  When: `PUT` attempted on a `locked` or `archived` reporting period.
+  Message: `"Reporting period '<uuid>' is locked or archived. Disclosures cannot be modified."`
+
+HTTP 400 — `BAD_REQUEST`
+  When: Invalid encoded token passed to `/tenant/files/download/{encoded_key}` or `/view/{encoded_key}`.
+
+HTTP 401 — `AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED` / `AUTH_SESSION_REVOKED`
+  When: Missing/invalid/expired/revoked Bearer token.
+
+HTTP 403 — `AUTH_PERMISSION_DENIED`
+  When:
+    - User lacks `brsr: read` on any `/tenant/brsr/*` endpoint.
+    - User lacks `brsr: write` on any `PUT /tenant/brsr/*` endpoint (e.g., `AUDITOR`).
+      Example message: `"You do not have 'write' permission for component 'brsr'"`
+    - Tenant or user is inactive.
+
+HTTP 404 — `BRSR_REPORTING_PERIOD_NOT_FOUND`
+  When: `reporting_period_id` does not exist or does not belong to current tenant.
+  Message: `"Reporting period '<uuid>' not found for this tenant."`
+
+HTTP 413 — `FILE_TOO_LARGE`
+  When: File uploaded to `POST /api/v1/tenant/upload/s3` exceeds 10 MB.
+  Message: `"File size exceeds allowed limit."`
+
+HTTP 422 — `VALIDATION_ERROR`
+  When: Pydantic schema validation fails (invalid UUID, out-of-range numbers, or
+        invalid `documents` URL/type/count).
+  Example `error.validation` entry for invalid document URL:
+  {
+    "location": "body.principle_1_ethics.documents",
+    "location_parts": ["body", "principle_1_ethics", "documents"],
+    "position": null,
+    "message": "Value error, Invalid document URL. Provide a valid http(s) URL or a tenant file URL from /api/v1/tenant/upload/s3.",
+    "type": "value_error",
+    "expected": null,
+    "context": { "error": "..." }
+  }
+
+HTTP 503 — `STORAGE_UPLOAD_FAILED`
+  When: S3 upload fails upstream.
+
+HTTP 500 — `INTERNAL_SERVER_ERROR`
+  When: Unexpected unhandled error.
+
+================================================================================
+10. FRONTEND IMPLEMENTATION CHECKLIST & GOTCHAS
+================================================================================
+1. Build one reusable `<BRSRPrincipleDocumentsUploader />` component:
+   - Accepts `value: string[]` (`documents`), `onChange: (urls: string[]) => void`,
+     `folder: string` (e.g., `"brsr/section-c/p1"`, `"brsr/statutory-p6"`),
+     and `readOnly: boolean` (true when `!canWriteBrsr || isPeriodLocked`).
+   - Allows selecting/dropping 1 or multiple files (`<= 10 MB`, max 50 total).
+   - For each file:
+     * Calls `POST /api/v1/tenant/upload/s3?folder={folder}` with `FormData`.
+     * Appends `res.data.url` (deduplicated) via `onChange([...value, res.data.url])`.
+   - Renders attached URLs as a list with:
+     * Preview button (if `url` has `/files/download/`, you can also open `/files/view/` in a new tab or use `url` directly)
+     * Download button (opens `url`)
+     * Remove button (removes from local array; persisted on next Save `PUT`).
+   - Also allow optional pasting of an `https://...` URL if needed, validated client-side before `PUT`.
+
+2. Attach the component in:
+   - BRSR Section C UI for all 8 principles:
+     * Principle 1 (`principle_1_ethics.documents`)
+     * Principle 2 (`principle_2_products.documents`)
+     * Principle 3 (`principle_3_employees.documents`)
+     * Principle 4 (`principle_4_stakeholders.documents`)
+     * Principle 5 (`principle_5_human_rights.documents`)
+     * Principle 7 (`principle_7_policy.documents`)
+     * Principle 8 (`principle_8_inclusive_growth.documents`)
+     * Principle 9 (`principle_9_consumer_value.documents`)
+   - BRSR Principle 6 / Statutory Disclosure UI (`statutory.documents`).
+
+3. Full-state `PUT` merge:
+   - When saving Section C or Statutory Disclosure, ALWAYS send the complete
+     form state (every principle object + all fields + `documents` arrays) so
+     no sibling principle gets reset to defaults by the full-record upsert.
+
+4. RBAC & Period Status UI Gating:
+   - Use `effective_permissions.brsr`:
+     * Hide upload/save/delete controls unless `"write"` or `"admin"`.
+     * Keep `GET`, PDF exports (`/full-report/pdf`, `/principle-6/pdf`), and
+       Excel exports enabled for `"read"`.
+   - Disable upload/save when `reportingPeriod.period_status !== "open"`.
+
+5. Backwards Compatibility:
+   - Treat `documents` defensively as `record?.principle_X?.documents ?? []`
+     (though backend also guarantees `[]`).
+   - Remember when exporting PDFs (`/full-report/pdf` and `/principle-6/pdf`),
+     the PDF reads whatever has been saved via `PUT` to the DB — prompt users
+     to save unsaved document attachments before downloading the PDF.
+================================================================================

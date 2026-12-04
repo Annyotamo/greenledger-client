@@ -1,4 +1,5 @@
 import { privateApi } from "@/lib/http/client";
+import { toApiRequestError } from "@/lib/utils/error";
 import type { FuelActivity, FuelActivityApiResponse, FuelActivityItemDto } from "./types";
 import type {
     ElectricityActivity,
@@ -319,21 +320,45 @@ export async function deleteFuelActivityDocument(activityId: string, documentId:
     return response.data;
 }
 
-export async function uploadS3File(file: File) {
+export interface TenantS3UploadResult {
+    object_key: string;
+    url: string;
+    view_url: string;
+}
+
+export async function uploadS3FileWithMetadata(file: File, folder?: string): Promise<TenantS3UploadResult> {
     const formData = new FormData();
     formData.append("file", file);
 
-    const response = await privateApi.post("/tenant/upload/s3", formData, {
-        headers: {
-            "Content-Type": "multipart/form-data",
-        },
-    });
+    try {
+        const response = await privateApi.post("/tenant/upload/s3", formData, {
+            params: folder ? { folder } : undefined,
+            headers: {
+                "Content-Type": "multipart/form-data",
+            },
+        });
 
-    const data = response.data?.data;
-    if (typeof data === "string") {
-        return data;
+        const data = response.data?.data;
+        if (typeof data === "string") {
+            return {
+                object_key: "",
+                url: data,
+                view_url: data,
+            };
+        }
+        return {
+            object_key: data?.object_key ?? "",
+            url: data?.url ?? data?.view_url ?? "",
+            view_url: data?.view_url ?? data?.url ?? "",
+        };
+    } catch (err) {
+        throw toApiRequestError(err, "Could not upload file to storage.");
     }
-    return data?.url as string;
+}
+
+export async function uploadS3File(file: File, options?: { folder?: string }): Promise<string> {
+    const result = await uploadS3FileWithMetadata(file, options?.folder);
+    return result.url;
 }
 
 export async function uploadFuelActivityDocument(activityId: string, payload: Record<string, unknown>) {

@@ -1,7 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { usePermission } from "@/lib/rbac/hooks";
+import type { ReportingPeriod } from "@/lib/reportingPeriods/types";
 import {
+    getBrsrEvidenceTypes,
     getBrsrSectionA,
     saveBrsrSectionA,
     getBrsrSectionB,
@@ -21,10 +24,13 @@ import {
     getBrsrConsolidatedDashboard,
 } from "./api";
 import type {
+    BRSREvidenceType,
     BRSRSectionAData,
     BRSRSectionBData,
     BRSRSectionCData,
+    BRSRSectionCSaveInput,
     BRSRStatutoryDisclosureData,
+    BRSRStatutoryDisclosureSaveInput,
     BRSRWaterDisclosureSaveInput,
     BRSRWaterDisclosureData,
     BRSRWasteDisclosureSaveInput,
@@ -35,6 +41,53 @@ import type {
     BrsrEnergyConsumptionData,
     BrsrAirStackPresetsData,
 } from "./types";
+
+/**
+ * Computes effective write access and period-lock state for BRSR UI components.
+ * - `canRead`: user has at least `brsr: read`
+ * - `canWrite`: user has `brsr: write` or `admin`
+ * - `isPeriodLocked`: reporting period exists and its `periodStatus !== "open"`
+ * - `isReadOnly`: `!canWrite || isPeriodLocked`
+ */
+export function useBrsrAccess(
+    reportingPeriod?: Pick<ReportingPeriod, "name" | "periodStatus"> | null,
+) {
+    const { canRead, canWrite, isLoading, currentLevel } = usePermission("brsr", "write");
+    const isPeriodLocked = Boolean(reportingPeriod && reportingPeriod.periodStatus !== "open");
+    const isReadOnly = !canWrite || isPeriodLocked;
+
+    let readOnlyReason: string | null = null;
+    if (!canWrite) {
+        readOnlyReason =
+            "Read-only mode: your role has view/export access on SEBI BRSR, but lacks write permission to edit or upload supporting documents.";
+    } else if (isPeriodLocked && reportingPeriod) {
+        readOnlyReason = `Reporting period "${reportingPeriod.name}" is ${reportingPeriod.periodStatus}. Disclosures and supporting documents are locked.`;
+    }
+
+    return {
+        canRead,
+        canWrite,
+        currentLevel,
+        isLoading,
+        isPeriodLocked,
+        isReadOnly,
+        readOnlyReason,
+    };
+}
+
+// ==========================================
+// EVIDENCE TYPES DROPDOWN HOOK
+// ==========================================
+
+export function useBrsrEvidenceTypes(enabled = true) {
+    return useQuery<BRSREvidenceType[], Error>({
+        queryKey: ["brsr-evidence-types"],
+        queryFn: getBrsrEvidenceTypes,
+        enabled,
+        staleTime: 10 * 60 * 1000,
+        retry: 1,
+    });
+}
 
 // ==========================================
 // CONSOLIDATED DASHBOARD HOOK
@@ -109,11 +162,12 @@ export function useBrsrSectionC(reportingPeriodId: string | null | undefined) {
 
 export function useSaveBrsrSectionC() {
     const queryClient = useQueryClient();
-    return useMutation<BRSRSectionCData, Error, BRSRSectionCData>({
+    return useMutation<BRSRSectionCData, Error, BRSRSectionCData | BRSRSectionCSaveInput>({
         mutationFn: saveBrsrSectionC,
-        onSuccess: (data) => {
-            queryClient.invalidateQueries({ queryKey: ["brsr-section-c", data.reporting_period_id] });
-            queryClient.invalidateQueries({ queryKey: ["brsr-consolidated-dashboard", data.reporting_period_id] });
+        onSuccess: (data, variables) => {
+            const periodId = data.reporting_period_id || variables.reporting_period_id;
+            queryClient.invalidateQueries({ queryKey: ["brsr-section-c", periodId] });
+            queryClient.invalidateQueries({ queryKey: ["brsr-consolidated-dashboard", periodId] });
         },
     });
 }
@@ -132,11 +186,16 @@ export function useBrsrStatutoryDisclosure(reportingPeriodId: string | null | un
 
 export function useSaveBrsrStatutoryDisclosure() {
     const queryClient = useQueryClient();
-    return useMutation<BRSRStatutoryDisclosureData, Error, BRSRStatutoryDisclosureData>({
+    return useMutation<
+        BRSRStatutoryDisclosureData,
+        Error,
+        BRSRStatutoryDisclosureData | BRSRStatutoryDisclosureSaveInput
+    >({
         mutationFn: saveBrsrStatutoryDisclosure,
-        onSuccess: (data) => {
-            queryClient.invalidateQueries({ queryKey: ["brsr-statutory-disclosure", data.reporting_period_id] });
-            queryClient.invalidateQueries({ queryKey: ["brsr-consolidated-dashboard", data.reporting_period_id] });
+        onSuccess: (data, variables) => {
+            const periodId = data.reporting_period_id || variables.reporting_period_id;
+            queryClient.invalidateQueries({ queryKey: ["brsr-statutory-disclosure", periodId] });
+            queryClient.invalidateQueries({ queryKey: ["brsr-consolidated-dashboard", periodId] });
         },
     });
 }

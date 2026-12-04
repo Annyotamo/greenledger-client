@@ -1,30 +1,110 @@
+import axios from "axios";
 import { privateApi } from "@/lib/http/client";
-import type {
-    APIResponse,
-    BRSRSectionAData,
-    BRSRSectionAResponse,
-    BRSRSectionBData,
-    BRSRSectionBResponse,
-    BRSRSectionCData,
-    BRSRSectionCResponse,
-    BRSRStatutoryDisclosureData,
-    BRSRStatutoryDisclosureResponse,
-    BRSRConsolidatedDashboardData,
-    BRSRConsolidatedDashboardResponse,
-    BRSRWaterDisclosureSaveInput,
-    BRSRWaterDisclosureData,
-    BRSRWaterDisclosureResponse,
-    BRSRWasteDisclosureSaveInput,
-    BRSRWasteDisclosureData,
-    BRSRWasteDisclosureResponse,
-    BRSRAirDisclosureSaveInput,
-    BRSRAirDisclosureData,
-    BRSRAirDisclosureResponse,
-    BrsrAirStackPresetsData,
-    BrsrAirStackPresetsResponse,
-    BrsrEnergyConsumptionData,
-    BrsrEnergyConsumptionResponse,
+import { uploadS3FileWithMetadata } from "@/lib/activity/api";
+import {
+    ApiRequestError,
+    toApiRequestError,
+    unwrapApiResponse,
+    type APIResponseEnvelope,
+} from "@/lib/utils/error";
+import { normalizeSectionCData, normalizeStatutoryDisclosureData } from "./documents";
+import {
+    BRSR_EVIDENCE_TYPES,
+    type BRSRConsolidatedDashboardData,
+    type BRSRConsolidatedDashboardResponse,
+    type BRSREvidenceType,
+    type BRSREvidenceTypesData,
+    type BRSREvidenceTypesResponse,
+    type BRSRSectionAData,
+    type BRSRSectionAResponse,
+    type BRSRSectionBData,
+    type BRSRSectionBResponse,
+    type BRSRSectionCData,
+    type BRSRSectionCResponse,
+    type BRSRSectionCSaveInput,
+    type BRSRStatutoryDisclosureData,
+    type BRSRStatutoryDisclosureResponse,
+    type BRSRStatutoryDisclosureSaveInput,
+    type BRSRWaterDisclosureSaveInput,
+    type BRSRWaterDisclosureData,
+    type BRSRWaterDisclosureResponse,
+    type BRSRWasteDisclosureSaveInput,
+    type BRSRWasteDisclosureData,
+    type BRSRWasteDisclosureResponse,
+    type BRSRAirDisclosureSaveInput,
+    type BRSRAirDisclosureData,
+    type BRSRAirDisclosureResponse,
+    type BrsrAirStackPresetsData,
+    type BrsrAirStackPresetsResponse,
+    type BrsrEnergyConsumptionData,
+    type BrsrEnergyConsumptionResponse,
+    type TenantS3UploadResponseData,
 } from "./types";
+
+/**
+ * Unwraps GET endpoints where `data: null` is a valid 200 response (draft does not exist yet).
+ */
+async function unwrapNullableBrsrResponse<T>(
+    request: Promise<{ data: APIResponseEnvelope<T | null> }>,
+    fallbackMessage: string,
+): Promise<T | null> {
+    try {
+        const response = await request;
+        const envelope = response?.data;
+        if (!envelope?.success) {
+            throw new ApiRequestError(envelope?.message || envelope?.error?.detail || fallbackMessage, {
+                statusCode: envelope?.status_code ?? null,
+                errorCode: envelope?.error?.error_code ?? null,
+                detail: envelope?.error?.detail ?? null,
+                validation: envelope?.error?.validation ?? null,
+            });
+        }
+        return envelope.data ?? null;
+    } catch (err) {
+        throw toApiRequestError(err, fallbackMessage);
+    }
+}
+
+/**
+ * Parses error JSON from failed Axios `responseType: "blob"` responses.
+ */
+async function handleBlobError(err: unknown, fallbackMessage: string): Promise<never> {
+    if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+        try {
+            const text = await err.response.data.text();
+            const parsed = JSON.parse(text) as { message?: string; error?: { error_code?: string; detail?: string } };
+            throw new ApiRequestError(parsed?.message || parsed?.error?.detail || fallbackMessage, {
+                statusCode: err.response.status,
+                errorCode: parsed?.error?.error_code ?? null,
+                detail: parsed?.error?.detail ?? null,
+            });
+        } catch (parseErr) {
+            if (parseErr instanceof ApiRequestError) throw parseErr;
+        }
+    }
+    throw toApiRequestError(err, fallbackMessage);
+}
+
+// ==========================================
+// SUPPORTING DOCUMENT EVIDENCE TYPES & S3 UPLOAD
+// ==========================================
+
+export async function getBrsrEvidenceTypes(): Promise<BRSREvidenceType[]> {
+    const data = await unwrapApiResponse<BRSREvidenceTypesData>(
+        privateApi.get<BRSREvidenceTypesResponse>("/tenant/brsr/evidence-types"),
+        "Failed to load BRSR evidence types.",
+    );
+    return Array.isArray(data?.evidence_types) && data.evidence_types.length > 0
+        ? data.evidence_types
+        : [...BRSR_EVIDENCE_TYPES];
+}
+
+export async function uploadBrsrDocument(
+    file: File,
+    folder: string,
+): Promise<TenantS3UploadResponseData> {
+    return uploadS3FileWithMetadata(file, folder);
+}
 
 // ==========================================
 // CONSOLIDATED DASHBOARD
@@ -52,23 +132,21 @@ export async function getBrsrSectionA(
     reportingPeriodId: string,
 ): Promise<BRSRSectionAData | null> {
     if (!reportingPeriodId) return null;
-    const response = await privateApi.get<BRSRSectionAResponse>(
-        `/tenant/brsr/section-a?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+    return unwrapNullableBrsrResponse<BRSRSectionAData>(
+        privateApi.get<BRSRSectionAResponse>(
+            `/tenant/brsr/section-a?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+        ),
+        "Failed to load Section A disclosure.",
     );
-    return response.data?.data ?? null;
 }
 
 export async function saveBrsrSectionA(
     payload: BRSRSectionAData,
 ): Promise<BRSRSectionAData> {
-    const response = await privateApi.put<BRSRSectionAResponse>(
-        "/tenant/brsr/section-a",
-        payload,
+    return unwrapApiResponse<BRSRSectionAData>(
+        privateApi.put<APIResponseEnvelope<BRSRSectionAData>>("/tenant/brsr/section-a", payload),
+        "Failed to save Section A disclosure.",
     );
-    if (!response.data?.success || !response.data?.data) {
-        throw new Error(response.data?.message ?? "Failed to save Section A disclosure.");
-    }
-    return response.data.data;
 }
 
 // ==========================================
@@ -79,23 +157,21 @@ export async function getBrsrSectionB(
     reportingPeriodId: string,
 ): Promise<BRSRSectionBData | null> {
     if (!reportingPeriodId) return null;
-    const response = await privateApi.get<BRSRSectionBResponse>(
-        `/tenant/brsr/section-b?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+    return unwrapNullableBrsrResponse<BRSRSectionBData>(
+        privateApi.get<BRSRSectionBResponse>(
+            `/tenant/brsr/section-b?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+        ),
+        "Failed to load Section B disclosure.",
     );
-    return response.data?.data ?? null;
 }
 
 export async function saveBrsrSectionB(
     payload: BRSRSectionBData,
 ): Promise<BRSRSectionBData> {
-    const response = await privateApi.put<BRSRSectionBResponse>(
-        "/tenant/brsr/section-b",
-        payload,
+    return unwrapApiResponse<BRSRSectionBData>(
+        privateApi.put<APIResponseEnvelope<BRSRSectionBData>>("/tenant/brsr/section-b", payload),
+        "Failed to save Section B disclosure.",
     );
-    if (!response.data?.success || !response.data?.data) {
-        throw new Error(response.data?.message ?? "Failed to save Section B disclosure.");
-    }
-    return response.data.data;
 }
 
 // ==========================================
@@ -106,23 +182,29 @@ export async function getBrsrSectionC(
     reportingPeriodId: string,
 ): Promise<BRSRSectionCData | null> {
     if (!reportingPeriodId) return null;
-    const response = await privateApi.get<BRSRSectionCResponse>(
-        `/tenant/brsr/section-c?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+    const data = await unwrapNullableBrsrResponse<BRSRSectionCData>(
+        privateApi.get<BRSRSectionCResponse>(
+            `/tenant/brsr/section-c?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+        ),
+        "Failed to load Section C disclosure.",
     );
-    return response.data?.data ?? null;
+    return data
+        ? normalizeSectionCData(data, reportingPeriodId, data.financial_year_label || "FY 2024-25")
+        : null;
 }
 
 export async function saveBrsrSectionC(
-    payload: BRSRSectionCData,
+    payload: BRSRSectionCData | BRSRSectionCSaveInput,
 ): Promise<BRSRSectionCData> {
-    const response = await privateApi.put<BRSRSectionCResponse>(
-        "/tenant/brsr/section-c",
-        payload,
+    const saved = await unwrapApiResponse<BRSRSectionCData>(
+        privateApi.put<APIResponseEnvelope<BRSRSectionCData>>("/tenant/brsr/section-c", payload),
+        "Failed to save Section C disclosures.",
     );
-    if (!response.data?.success || !response.data?.data) {
-        throw new Error(response.data?.message ?? "Failed to save Section C disclosures.");
-    }
-    return response.data.data;
+    return normalizeSectionCData(
+        saved,
+        payload.reporting_period_id,
+        saved.financial_year_label || payload.financial_year_label || "FY 2024-25",
+    );
 }
 
 // ==========================================
@@ -133,23 +215,32 @@ export async function getBrsrStatutoryDisclosure(
     reportingPeriodId: string,
 ): Promise<BRSRStatutoryDisclosureData | null> {
     if (!reportingPeriodId) return null;
-    const response = await privateApi.get<BRSRStatutoryDisclosureResponse>(
-        `/tenant/brsr/statutory-disclosure?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+    const data = await unwrapNullableBrsrResponse<BRSRStatutoryDisclosureData>(
+        privateApi.get<BRSRStatutoryDisclosureResponse>(
+            `/tenant/brsr/statutory-disclosure?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+        ),
+        "Failed to load statutory disclosure.",
     );
-    return response.data?.data ?? null;
+    return data
+        ? normalizeStatutoryDisclosureData(data, reportingPeriodId, data.financial_year_label || "FY 2024-25")
+        : null;
 }
 
 export async function saveBrsrStatutoryDisclosure(
-    payload: BRSRStatutoryDisclosureData,
+    payload: BRSRStatutoryDisclosureData | BRSRStatutoryDisclosureSaveInput,
 ): Promise<BRSRStatutoryDisclosureData> {
-    const response = await privateApi.put<BRSRStatutoryDisclosureResponse>(
-        "/tenant/brsr/statutory-disclosure",
-        payload,
+    const saved = await unwrapApiResponse<BRSRStatutoryDisclosureData>(
+        privateApi.put<APIResponseEnvelope<BRSRStatutoryDisclosureData>>(
+            "/tenant/brsr/statutory-disclosure",
+            payload,
+        ),
+        "Failed to save statutory disclosures.",
     );
-    if (!response.data?.success || !response.data?.data) {
-        throw new Error(response.data?.message ?? "Failed to save statutory disclosures.");
-    }
-    return response.data.data;
+    return normalizeStatutoryDisclosureData(
+        saved,
+        payload.reporting_period_id,
+        saved.financial_year_label || payload.financial_year_label || "FY 2024-25",
+    );
 }
 
 // ==========================================
@@ -160,23 +251,24 @@ export async function getBrsrWaterDisclosure(
     reportingPeriodId: string,
 ): Promise<BRSRWaterDisclosureData | null> {
     if (!reportingPeriodId) return null;
-    const response = await privateApi.get<BRSRWaterDisclosureResponse>(
-        `/tenant/brsr/water-disclosure?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+    return unwrapNullableBrsrResponse<BRSRWaterDisclosureData>(
+        privateApi.get<BRSRWaterDisclosureResponse>(
+            `/tenant/brsr/water-disclosure?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+        ),
+        "Failed to load water disclosure data.",
     );
-    return response.data?.data ?? null;
 }
 
 export async function saveBrsrWaterDisclosure(
     payload: BRSRWaterDisclosureSaveInput,
 ): Promise<BRSRWaterDisclosureData> {
-    const response = await privateApi.put<BRSRWaterDisclosureResponse>(
-        "/tenant/brsr/water-disclosure",
-        payload,
+    return unwrapApiResponse<BRSRWaterDisclosureData>(
+        privateApi.put<APIResponseEnvelope<BRSRWaterDisclosureData>>(
+            "/tenant/brsr/water-disclosure",
+            payload,
+        ),
+        "Failed to save water disclosure data.",
     );
-    if (!response.data?.success || !response.data?.data) {
-        throw new Error(response.data?.message ?? "Failed to save water disclosure data.");
-    }
-    return response.data.data;
 }
 
 export async function postBrsrWaterDisclosure(
@@ -204,23 +296,24 @@ export async function getBrsrWasteDisclosure(
     reportingPeriodId: string,
 ): Promise<BRSRWasteDisclosureData | null> {
     if (!reportingPeriodId) return null;
-    const response = await privateApi.get<BRSRWasteDisclosureResponse>(
-        `/tenant/brsr/waste-disclosure?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+    return unwrapNullableBrsrResponse<BRSRWasteDisclosureData>(
+        privateApi.get<BRSRWasteDisclosureResponse>(
+            `/tenant/brsr/waste-disclosure?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+        ),
+        "Failed to load waste disclosure data.",
     );
-    return response.data?.data ?? null;
 }
 
 export async function saveBrsrWasteDisclosure(
     payload: BRSRWasteDisclosureSaveInput,
 ): Promise<BRSRWasteDisclosureData> {
-    const response = await privateApi.put<BRSRWasteDisclosureResponse>(
-        "/tenant/brsr/waste-disclosure",
-        payload,
+    return unwrapApiResponse<BRSRWasteDisclosureData>(
+        privateApi.put<APIResponseEnvelope<BRSRWasteDisclosureData>>(
+            "/tenant/brsr/waste-disclosure",
+            payload,
+        ),
+        "Failed to save waste disclosure data.",
     );
-    if (!response.data?.success || !response.data?.data) {
-        throw new Error(response.data?.message ?? "Failed to save waste disclosure data.");
-    }
-    return response.data.data;
 }
 
 export async function postBrsrWasteDisclosure(
@@ -232,12 +325,16 @@ export async function postBrsrWasteDisclosure(
 export async function postBrsrWasteReport(
     payload: BRSRWasteDisclosureSaveInput,
 ): Promise<Blob> {
-    const response = await privateApi.post(
-        "/tenant/brsr/waste-disclosure-report/export",
-        payload,
-        { responseType: "blob" },
-    );
-    return response.data as Blob;
+    try {
+        const response = await privateApi.post(
+            "/tenant/brsr/waste-disclosure-report/export",
+            payload,
+            { responseType: "blob" },
+        );
+        return response.data as Blob;
+    } catch (err) {
+        return handleBlobError(err, "Failed to export waste disclosure report.");
+    }
 }
 
 // ==========================================
@@ -248,23 +345,24 @@ export async function getBrsrAirDisclosure(
     reportingPeriodId: string,
 ): Promise<BRSRAirDisclosureData | null> {
     if (!reportingPeriodId) return null;
-    const response = await privateApi.get<BRSRAirDisclosureResponse>(
-        `/tenant/brsr/air-disclosure?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+    return unwrapNullableBrsrResponse<BRSRAirDisclosureData>(
+        privateApi.get<BRSRAirDisclosureResponse>(
+            `/tenant/brsr/air-disclosure?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+        ),
+        "Failed to load air disclosure data.",
     );
-    return response.data?.data ?? null;
 }
 
 export async function saveBrsrAirDisclosure(
     payload: BRSRAirDisclosureSaveInput,
 ): Promise<BRSRAirDisclosureData> {
-    const response = await privateApi.put<BRSRAirDisclosureResponse>(
-        "/tenant/brsr/air-disclosure",
-        payload,
+    return unwrapApiResponse<BRSRAirDisclosureData>(
+        privateApi.put<APIResponseEnvelope<BRSRAirDisclosureData>>(
+            "/tenant/brsr/air-disclosure",
+            payload,
+        ),
+        "Failed to save air disclosure data.",
     );
-    if (!response.data?.success || !response.data?.data) {
-        throw new Error(response.data?.message ?? "Failed to save air disclosure data.");
-    }
-    return response.data.data;
 }
 
 export async function postBrsrAirDisclosure(
@@ -349,37 +447,60 @@ export async function getBrsrEnergyReport(
 export async function getBrsrFullReportPdf(
     reportingPeriodId: string,
     optionalParams?: {
-        turnover_inr?: number;
+        turnover_inr?: number | string | null;
         ppp_conversion_factor?: number;
         physical_output?: number;
         physical_output_unit?: string;
     },
 ): Promise<Blob> {
-    if (optionalParams && Object.keys(optionalParams).length > 0) {
-        const response = await privateApi.post(
-            "/tenant/brsr/full-report/pdf",
-            {
-                reporting_period_id: reportingPeriodId,
-                ...optionalParams,
-            },
+    try {
+        if (optionalParams && Object.keys(optionalParams).length > 0) {
+            const response = await privateApi.post(
+                "/tenant/brsr/full-report/pdf",
+                {
+                    reporting_period_id: reportingPeriodId,
+                    ...optionalParams,
+                },
+                { responseType: "blob" },
+            );
+            return response.data as Blob;
+        }
+
+        const response = await privateApi.get(
+            `/tenant/brsr/full-report/pdf?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
             { responseType: "blob" },
         );
         return response.data as Blob;
+    } catch (err) {
+        return handleBlobError(err, "Failed to generate Master BRSR PDF report.");
     }
-
-    const response = await privateApi.get(
-        `/tenant/brsr/full-report/pdf?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
-        { responseType: "blob" },
-    );
-    return response.data as Blob;
 }
 
 export async function getBrsrPrinciple6Pdf(
     reportingPeriodId: string,
+    optionalParams?: {
+        turnover_inr?: number | string | null;
+    },
 ): Promise<Blob> {
-    const response = await privateApi.get(
-        `/tenant/brsr/principle-6/pdf?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
-        { responseType: "blob" },
-    );
-    return response.data as Blob;
+    try {
+        if (optionalParams && Object.keys(optionalParams).length > 0) {
+            const response = await privateApi.post(
+                "/tenant/brsr/principle-6/pdf",
+                {
+                    reporting_period_id: reportingPeriodId,
+                    ...optionalParams,
+                },
+                { responseType: "blob" },
+            );
+            return response.data as Blob;
+        }
+
+        const response = await privateApi.get(
+            `/tenant/brsr/principle-6/pdf?reporting_period_id=${encodeURIComponent(reportingPeriodId)}`,
+            { responseType: "blob" },
+        );
+        return response.data as Blob;
+    } catch (err) {
+        return handleBlobError(err, "Failed to generate Principle 6 PDF report.");
+    }
 }

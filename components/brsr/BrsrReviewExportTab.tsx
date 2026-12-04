@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { getBrsrFullReportPdf, getBrsrPrinciple6Pdf } from "@/lib/brsr/api";
+import { formatBrsrApiError } from "@/lib/brsr/documents";
 import type { BRSRStatus } from "@/lib/brsr/types";
+import { BrsrStatusBanners } from "./BrsrStatusBanners";
 
 interface BrsrReviewExportTabProps {
     reportingPeriodId: string;
@@ -14,6 +16,9 @@ interface BrsrReviewExportTabProps {
     status: BRSRStatus;
     onSubmitFiling: () => void;
     isSubmitting?: boolean;
+    readOnly?: boolean;
+    readOnlyReason?: string | null;
+    hasUnsavedDocuments?: boolean;
 }
 
 export function BrsrReviewExportTab({
@@ -22,10 +27,14 @@ export function BrsrReviewExportTab({
     status,
     onSubmitFiling,
     isSubmitting = false,
+    readOnly = false,
+    readOnlyReason = null,
+    hasUnsavedDocuments = false,
 }: BrsrReviewExportTabProps) {
     const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
     const [isLoadingPdf, setIsLoadingPdf] = useState(false);
     const [pdfError, setPdfError] = useState<string | null>(null);
+    const [exportError, setExportError] = useState<string | null>(null);
     const [isDownloadingFull, setIsDownloadingFull] = useState(false);
     const [isDownloadingP6, setIsDownloadingP6] = useState(false);
 
@@ -54,7 +63,16 @@ export function BrsrReviewExportTab({
         };
     }, [reportingPeriodId]);
 
+    const confirmUnsavedDocsForPdf = () => {
+        if (!hasUnsavedDocuments) return true;
+        return window.confirm(
+            "You have unsaved supporting document attachments. The PDF only includes documents that have been saved. Export anyway?",
+        );
+    };
+
     const handleDownloadFullReport = async () => {
+        if (!confirmUnsavedDocsForPdf()) return;
+        setExportError(null);
         setIsDownloadingFull(true);
         try {
             const blob = await getBrsrFullReportPdf(reportingPeriodId);
@@ -68,12 +86,15 @@ export function BrsrReviewExportTab({
             window.URL.revokeObjectURL(url);
         } catch (err) {
             console.error("Full PDF download failed", err);
+            setExportError(formatBrsrApiError(err, "Failed to download full BRSR PDF."));
         } finally {
             setIsDownloadingFull(false);
         }
     };
 
     const handleDownloadPrinciple6 = async () => {
+        if (!confirmUnsavedDocsForPdf()) return;
+        setExportError(null);
         setIsDownloadingP6(true);
         try {
             const blob = await getBrsrPrinciple6Pdf(reportingPeriodId);
@@ -87,6 +108,7 @@ export function BrsrReviewExportTab({
             window.URL.revokeObjectURL(url);
         } catch (err) {
             console.error("Principle 6 PDF download failed", err);
+            setExportError(formatBrsrApiError(err, "Failed to download Principle 6 PDF."));
         } finally {
             setIsDownloadingP6(false);
         }
@@ -140,6 +162,14 @@ export function BrsrReviewExportTab({
                     </Button>
                 </div>
             </div>
+
+            <BrsrStatusBanners
+                readOnly={readOnly}
+                readOnlyReason={readOnlyReason}
+                unsavedDocumentsWarning={hasUnsavedDocuments}
+                errorMessage={exportError}
+                onDismissError={() => setExportError(null)}
+            />
 
             {/* Side-by-side or Two-Column Layout */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -217,7 +247,8 @@ export function BrsrReviewExportTab({
                                 variant="primary"
                                 size="md"
                                 onClick={onSubmitFiling}
-                                disabled={isSubmitting || status === "submitted" || status === "verified" || status === "approved"}
+                                disabled={readOnly || isSubmitting || status === "submitted" || status === "verified" || status === "approved"}
+                                title={readOnly ? readOnlyReason || "Read-only mode" : undefined}
                                 className="w-full gap-2 text-xs font-semibold justify-center">
                                 <MaterialIcon name="verified_user" size="sm" />
                                 <span>{status === "submitted" ? "Filing Already Submitted" : isSubmitting ? "Submitting..." : "Submit for Verification"}</span>

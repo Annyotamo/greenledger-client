@@ -16,12 +16,16 @@ import type {
     BRSREmployeeCategory,
 } from "@/lib/brsr/types";
 import { useSaveBrsrSectionA } from "@/lib/brsr/hooks";
+import { formatBrsrApiError } from "@/lib/brsr/documents";
+import { BrsrStatusBanners } from "./BrsrStatusBanners";
 
 interface BrsrSectionATabProps {
     reportingPeriodId: string;
     financialYearLabel: string;
     initialData: BRSRSectionAData | null;
     initialSubSection?: "entity" | "employees" | "csr";
+    readOnly?: boolean;
+    readOnlyReason?: string | null;
     onSaved?: () => void;
 }
 
@@ -32,6 +36,8 @@ export function BrsrSectionATab({
     financialYearLabel,
     initialData,
     initialSubSection = "entity",
+    readOnly = false,
+    readOnlyReason = null,
     onSaved,
 }: BrsrSectionATabProps) {
     const [subSection, setSubSection] = useState<"entity" | "employees" | "csr">(initialSubSection);
@@ -153,8 +159,11 @@ export function BrsrSectionATab({
 
     const saveMutation = useSaveBrsrSectionA();
     const [saveSuccessNotice, setSaveSuccessNotice] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
 
     const handleSave = async () => {
+        if (readOnly) return;
+        setSaveError(null);
         try {
             await saveMutation.mutateAsync({
                 ...formData,
@@ -166,6 +175,7 @@ export function BrsrSectionATab({
             onSaved?.();
         } catch (err) {
             console.error("Failed to save Section A", err);
+            setSaveError(formatBrsrApiError(err, "Failed to save Section A disclosure."));
         }
     };
 
@@ -220,13 +230,21 @@ export function BrsrSectionATab({
                         variant="primary"
                         size="sm"
                         onClick={handleSave}
-                        disabled={saveMutation.isPending}
+                        disabled={readOnly || saveMutation.isPending}
+                        title={readOnly ? readOnlyReason || "Read-only mode" : "Save Section A disclosure"}
                         className="gap-1.5 shadow-2xs">
                         <MaterialIcon name={saveMutation.isPending ? "sync" : "save"} size="sm" className={saveMutation.isPending ? "animate-spin" : ""} />
                         <span>{saveMutation.isPending ? "Saving..." : "Save Section A"}</span>
                     </Button>
                 </div>
             </div>
+
+            <BrsrStatusBanners
+                readOnly={readOnly}
+                readOnlyReason={readOnlyReason}
+                errorMessage={saveError}
+                onDismissError={() => setSaveError(null)}
+            />
 
             {/* Sub-section Switcher Tabs */}
             <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-low p-1">

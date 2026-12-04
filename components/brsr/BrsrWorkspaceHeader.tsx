@@ -20,6 +20,9 @@ interface BrsrWorkspaceHeaderProps {
     onExportPdf: () => void;
     onSubmitFiling: () => void;
     isSubmitting?: boolean;
+    readOnly?: boolean;
+    readOnlyReason?: string | null;
+    hasUnsavedDocuments?: boolean;
 }
 
 export function BrsrWorkspaceHeader({
@@ -36,6 +39,9 @@ export function BrsrWorkspaceHeader({
     onExportPdf,
     onSubmitFiling,
     isSubmitting = false,
+    readOnly = false,
+    readOnlyReason = null,
+    hasUnsavedDocuments = false,
 }: BrsrWorkspaceHeaderProps) {
     const statusVariantMap: Record<BRSRStatus, "positive" | "active" | "neutral" | "negative" | "tag"> = {
         draft: "neutral",
@@ -81,7 +87,7 @@ export function BrsrWorkspaceHeader({
                             className="bg-transparent font-sans text-xs font-semibold text-primary outline-none cursor-pointer">
                             {periods.map((p) => (
                                 <option key={p.id} value={p.id}>
-                                    {p.name} ({p.reportingYear})
+                                    {p.name} ({p.reportingYear}){p.periodStatus !== "open" ? ` [${p.periodStatus.toUpperCase()}]` : ""}
                                 </option>
                             ))}
                             {periods.length === 0 && <option value="">No Reporting Periods</option>}
@@ -112,9 +118,9 @@ export function BrsrWorkspaceHeader({
                             variant="secondary"
                             size="sm"
                             onClick={onSaveDraft}
-                            disabled={isSaving}
+                            disabled={readOnly || isSaving}
                             className="gap-1.5 font-sans text-xs shadow-2xs"
-                            title="Save current section draft">
+                            title={readOnly ? readOnlyReason || "Read-only mode" : "Save current section draft"}>
                             <MaterialIcon name={isSaving ? "sync" : "save"} size="sm" className={isSaving ? "animate-spin" : ""} />
                             <span>{isSaving ? "Saving..." : "Save Draft"}</span>
                         </Button>
@@ -125,7 +131,11 @@ export function BrsrWorkspaceHeader({
                             size="sm"
                             onClick={onOpenPdfPreview}
                             className="gap-1.5 font-sans text-xs shadow-2xs"
-                            title="Live preview of the 41-page statutory PDF">
+                            title={
+                                hasUnsavedDocuments
+                                    ? "Unsaved documents exist — save before exporting to include them in the PDF"
+                                    : "Live preview of the 41-page statutory PDF"
+                            }>
                             <MaterialIcon name="visibility" size="sm" />
                             <span className="hidden md:inline">Live PDF</span>
                         </Button>
@@ -136,7 +146,11 @@ export function BrsrWorkspaceHeader({
                             size="sm"
                             onClick={onExportPdf}
                             className="gap-1.5 font-sans text-xs shadow-2xs"
-                            title="Download the full 41-page SEBI PDF packet">
+                            title={
+                                hasUnsavedDocuments
+                                    ? "Unsaved documents exist — save before exporting to include them in the PDF"
+                                    : "Download the full 41-page SEBI PDF packet"
+                            }>
                             <MaterialIcon name="download" size="sm" />
                             <span>Export PDF</span>
                         </Button>
@@ -146,9 +160,9 @@ export function BrsrWorkspaceHeader({
                             variant="primary"
                             size="sm"
                             onClick={onSubmitFiling}
-                            disabled={isSubmitting || status === "submitted" || status === "verified" || status === "approved"}
+                            disabled={readOnly || isSubmitting || status === "submitted" || status === "verified" || status === "approved"}
                             className="gap-1.5 font-sans text-xs"
-                            title="Submit complete BRSR disclosure for statutory audit & verification">
+                            title={readOnly ? readOnlyReason || "Read-only mode" : "Submit complete BRSR disclosure for statutory audit & verification"}>
                             <MaterialIcon name="check_circle" size="sm" />
                             <span>{status === "submitted" ? "Submitted" : isSubmitting ? "Submitting..." : "Submit Filing"}</span>
                         </Button>

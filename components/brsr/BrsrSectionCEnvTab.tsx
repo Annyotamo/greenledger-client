@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BrsrPrincipleDocumentsUploader } from "./BrsrPrincipleDocumentsUploader";
+import { BrsrStatusBanners } from "./BrsrStatusBanners";
 import type {
     BRSRStatutoryDisclosureData,
     BRSRWaterDisclosureData,
@@ -30,6 +32,13 @@ import {
     useSaveBrsrStatutoryDisclosure,
 } from "@/lib/brsr/hooks";
 import { getBrsrEnergyReport } from "@/lib/brsr/api";
+import {
+    areBrsrDocumentListsEqual,
+    BRSR_STATUTORY_P6_FOLDER,
+    formatBrsrApiError,
+    normalizeBrsrDocuments,
+    normalizeStatutoryDisclosureData,
+} from "@/lib/brsr/documents";
 import type { ReportingPeriod } from "@/lib/reportingPeriods/types";
 
 export type EnvSubSection = "energy" | "water" | "air" | "ghg" | "waste" | "ecology";
@@ -37,12 +46,18 @@ export type EnvSubSection = "energy" | "water" | "air" | "ghg" | "waste" | "ecol
 interface BrsrSectionCEnvTabProps {
     reportingPeriod: ReportingPeriod | null;
     initialSubSection?: EnvSubSection;
+    readOnly?: boolean;
+    readOnlyReason?: string | null;
+    onUnsavedDocumentsChange?: (hasUnsaved: boolean) => void;
     onSaved?: () => void;
 }
 
 export function BrsrSectionCEnvTab({
     reportingPeriod,
     initialSubSection = "energy",
+    readOnly = false,
+    readOnlyReason = null,
+    onUnsavedDocumentsChange,
     onSaved,
 }: BrsrSectionCEnvTabProps) {
     const [subSection, setSubSection] = useState<EnvSubSection>(initialSubSection);
@@ -256,51 +271,41 @@ export function BrsrSectionCEnvTab({
     const statutoryQuery = useBrsrStatutoryDisclosure(reportingPeriodId);
     const saveStatutoryMutation = useSaveBrsrStatutoryDisclosure();
 
-    const [statutoryForm, setStatutoryForm] = useState<BRSRStatutoryDisclosureData>({
-        reporting_period_id: reportingPeriodId,
-        financial_year_label: fyLabel,
-        is_pat_designated_consumer: true,
-        pat_targets_achieved: true,
-        pat_remedial_action: "Achieved 105% of energy conservation targets under PAT Cycle II",
-        has_zld_mechanism: true,
-        zld_treatment_details: "RO + Multi Effect Evaporator (MEE) system recycling 98% of treated water",
-        has_ghg_reduction_projects: true,
-        ghg_reduction_details: [
-            {
-                project_name: "Rooftop Solar 500kW",
-                project_type: "Renewable Electricity",
-                implemented_year: "2024",
-                reduction_tco2e: 520.0,
-                investment_inr: 25000000.0,
-                description: "Installed rooftop solar displacing grid electricity",
-            },
-        ],
-        waste_management_practices: "Authorized coprocessing in cement kilns and certified recycling",
-        has_operations_in_sensitive_areas: false,
-        sensitive_areas_details: [],
-        eia_projects: [],
-        is_compliant_environmental_laws: true,
-        non_compliance_details: [],
-        has_water_stress_operations: false,
-        water_stress_details: [],
-        status: "draft",
-    });
+    const normalizedStatutoryInitial = useMemo(
+        () => normalizeStatutoryDisclosureData(statutoryQuery.data, reportingPeriodId, fyLabel),
+        [statutoryQuery.data, reportingPeriodId, fyLabel],
+    );
+
+    const [statutoryForm, setStatutoryForm] = useState<BRSRStatutoryDisclosureData>(
+        normalizedStatutoryInitial,
+    );
 
     useEffect(() => {
-        if (statutoryQuery.data) {
-            setStatutoryForm(statutoryQuery.data);
-        }
-    }, [statutoryQuery.data]);
+        setStatutoryForm(normalizedStatutoryInitial);
+    }, [normalizedStatutoryInitial]);
+
+    const hasUnsavedStatutoryDocs = useMemo(
+        () => !areBrsrDocumentListsEqual(statutoryForm.documents, normalizedStatutoryInitial.documents),
+        [statutoryForm.documents, normalizedStatutoryInitial.documents],
+    );
+
+    useEffect(() => {
+        onUnsavedDocumentsChange?.(hasUnsavedStatutoryDocs);
+    }, [hasUnsavedStatutoryDocs, onUnsavedDocumentsChange]);
 
     const [saveNotice, setSaveNotice] = useState<string | null>(null);
+    const [saveError, setSaveError] = useState<string | null>(null);
 
     const showNotice = (msg: string) => {
+        setSaveError(null);
         setSaveNotice(msg);
         setTimeout(() => setSaveNotice(null), 3000);
         onSaved?.();
     };
 
     const handleSaveWater = async () => {
+        if (readOnly) return;
+        setSaveError(null);
         try {
             await saveWaterMutation.mutateAsync({
                 ...waterForm,
@@ -310,10 +315,13 @@ export function BrsrSectionCEnvTab({
             showNotice("Water disclosures saved successfully!");
         } catch (err) {
             console.error(err);
+            setSaveError(formatBrsrApiError(err, "Failed to save water disclosures."));
         }
     };
 
     const handleSaveAir = async () => {
+        if (readOnly) return;
+        setSaveError(null);
         try {
             await saveAirMutation.mutateAsync({
                 ...airForm,
@@ -323,10 +331,13 @@ export function BrsrSectionCEnvTab({
             showNotice("Air stack disclosures saved successfully!");
         } catch (err) {
             console.error(err);
+            setSaveError(formatBrsrApiError(err, "Failed to save air stack disclosures."));
         }
     };
 
     const handleSaveWaste = async () => {
+        if (readOnly) return;
+        setSaveError(null);
         try {
             await saveWasteMutation.mutateAsync({
                 ...wasteForm,
@@ -336,19 +347,29 @@ export function BrsrSectionCEnvTab({
             showNotice("Waste disclosures saved successfully!");
         } catch (err) {
             console.error(err);
+            setSaveError(formatBrsrApiError(err, "Failed to save waste disclosures."));
         }
     };
 
     const handleSaveStatutory = async () => {
+        if (readOnly) return;
+        setSaveError(null);
         try {
-            await saveStatutoryMutation.mutateAsync({
-                ...statutoryForm,
-                reporting_period_id: reportingPeriodId,
-                financial_year_label: fyLabel,
-            });
+            const fullPayload = normalizeStatutoryDisclosureData(
+                {
+                    ...statutoryForm,
+                    reporting_period_id: reportingPeriodId,
+                    financial_year_label: fyLabel,
+                },
+                reportingPeriodId,
+                fyLabel,
+            );
+            const saved = await saveStatutoryMutation.mutateAsync(fullPayload);
+            setStatutoryForm(normalizeStatutoryDisclosureData(saved, reportingPeriodId, fyLabel));
             showNotice("Statutory disclosures saved successfully!");
         } catch (err) {
             console.error(err);
+            setSaveError(formatBrsrApiError(err, "Failed to save statutory disclosures."));
         }
     };
 
@@ -451,8 +472,25 @@ export function BrsrSectionCEnvTab({
                     }`}>
                     <MaterialIcon name="forest" size="xs" />
                     <span>🌲 Ecology &amp; EIA (E11–E13)</span>
+                    {statutoryForm.documents.length > 0 && (
+                        <span
+                            className={`rounded px-1.5 py-0 font-mono text-[9px] font-semibold ${
+                                hasUnsavedStatutoryDocs
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-secondary-container/40 text-on-secondary-container"
+                            }`}>
+                            {statutoryForm.documents.length}
+                        </span>
+                    )}
                 </button>
             </div>
+
+            <BrsrStatusBanners
+                readOnly={readOnly}
+                readOnlyReason={readOnlyReason}
+                errorMessage={saveError}
+                onDismissError={() => setSaveError(null)}
+            />
 
             {/* 1. ENERGY CONSUMPTION & INTENSITY */}
             {subSection === "energy" && (
@@ -599,7 +637,7 @@ export function BrsrSectionCEnvTab({
                                 variant="primary"
                                 size="sm"
                                 onClick={handleSaveWater}
-                                disabled={saveWaterMutation.isPending}
+                                disabled={readOnly || saveWaterMutation.isPending}
                                 className="text-xs gap-1.5 shadow-2xs">
                                 <MaterialIcon name={saveWaterMutation.isPending ? "sync" : "save"} size="sm" className={saveWaterMutation.isPending ? "animate-spin" : ""} />
                                 <span>{saveWaterMutation.isPending ? "Saving..." : "Save Water Disclosures"}</span>
@@ -748,6 +786,7 @@ export function BrsrSectionCEnvTab({
                                 <Button
                                     variant="secondary"
                                     size="sm"
+                                    disabled={readOnly}
                                     onClick={() =>
                                         setAirForm((p) => ({
                                             ...p,
@@ -786,7 +825,7 @@ export function BrsrSectionCEnvTab({
                                     variant="primary"
                                     size="sm"
                                     onClick={handleSaveAir}
-                                    disabled={saveAirMutation.isPending}
+                                    disabled={readOnly || saveAirMutation.isPending}
                                     className="text-xs gap-1.5 shadow-2xs">
                                     <MaterialIcon name={saveAirMutation.isPending ? "sync" : "save"} size="sm" className={saveAirMutation.isPending ? "animate-spin" : ""} />
                                     <span>{saveAirMutation.isPending ? "Saving..." : "Save Air Stacks"}</span>
@@ -830,11 +869,12 @@ export function BrsrSectionCEnvTab({
                                             </div>
                                             <button
                                                 type="button"
+                                                disabled={readOnly}
                                                 onClick={() => {
                                                     const updated = airForm.stacks.filter((_, i) => i !== sIdx);
                                                     setAirForm((p) => ({ ...p, stacks: updated }));
                                                 }}
-                                                className="text-error hover:bg-error-container/20 p-1.5 rounded cursor-pointer">
+                                                className="text-error hover:bg-error-container/20 p-1.5 rounded cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
                                                 <MaterialIcon name="delete" size="xs" />
                                             </button>
                                         </div>
@@ -952,6 +992,7 @@ export function BrsrSectionCEnvTab({
                                 <Button
                                     variant="secondary"
                                     size="sm"
+                                    disabled={readOnly}
                                     onClick={() =>
                                         setStatutoryForm((p) => ({
                                             ...p,
@@ -976,7 +1017,7 @@ export function BrsrSectionCEnvTab({
                                     variant="primary"
                                     size="sm"
                                     onClick={handleSaveStatutory}
-                                    disabled={saveStatutoryMutation.isPending}
+                                    disabled={readOnly || saveStatutoryMutation.isPending}
                                     className="text-xs gap-1.5 shadow-2xs">
                                     <MaterialIcon name={saveStatutoryMutation.isPending ? "sync" : "save"} size="sm" className={saveStatutoryMutation.isPending ? "animate-spin" : ""} />
                                     <span>{saveStatutoryMutation.isPending ? "Saving..." : "Save GHG Projects"}</span>
@@ -1073,13 +1114,14 @@ export function BrsrSectionCEnvTab({
                                                 <TableCell className="text-center">
                                                     <button
                                                         type="button"
+                                                        disabled={readOnly}
                                                         onClick={() => {
                                                             const updated = statutoryForm.ghg_reduction_details.filter(
                                                                 (_, i) => i !== idx,
                                                             );
                                                             setStatutoryForm((p) => ({ ...p, ghg_reduction_details: updated }));
                                                         }}
-                                                        className="text-error hover:bg-error-container/20 p-1 rounded cursor-pointer">
+                                                        className="text-error hover:bg-error-container/20 p-1 rounded cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
                                                         <MaterialIcon name="delete" size="xs" />
                                                     </button>
                                                 </TableCell>
@@ -1108,7 +1150,7 @@ export function BrsrSectionCEnvTab({
                                 variant="primary"
                                 size="sm"
                                 onClick={handleSaveWaste}
-                                disabled={saveWasteMutation.isPending}
+                                disabled={readOnly || saveWasteMutation.isPending}
                                 className="text-xs gap-1.5 shadow-2xs">
                                 <MaterialIcon name={saveWasteMutation.isPending ? "sync" : "save"} size="sm" className={saveWasteMutation.isPending ? "animate-spin" : ""} />
                                 <span>{saveWasteMutation.isPending ? "Saving..." : "Save Waste Matrix"}</span>
@@ -1359,7 +1401,7 @@ export function BrsrSectionCEnvTab({
                                 variant="primary"
                                 size="sm"
                                 onClick={handleSaveStatutory}
-                                disabled={saveStatutoryMutation.isPending}
+                                disabled={readOnly || saveStatutoryMutation.isPending}
                                 className="text-xs gap-1.5 shadow-2xs">
                                 <MaterialIcon name={saveStatutoryMutation.isPending ? "sync" : "save"} size="sm" className={saveStatutoryMutation.isPending ? "animate-spin" : ""} />
                                 <span>{saveStatutoryMutation.isPending ? "Saving..." : "Save Ecology Disclosures"}</span>
@@ -1375,6 +1417,7 @@ export function BrsrSectionCEnvTab({
                                     </div>
                                     <input
                                         type="checkbox"
+                                        disabled={readOnly}
                                         checked={statutoryForm.is_pat_designated_consumer}
                                         onChange={(e) =>
                                             setStatutoryForm((p) => ({
@@ -1391,6 +1434,7 @@ export function BrsrSectionCEnvTab({
                                             <span className="text-xs font-medium text-on-surface">PAT Targets Achieved:</span>
                                             <input
                                                 type="checkbox"
+                                                disabled={readOnly}
                                                 checked={statutoryForm.pat_targets_achieved}
                                                 onChange={(e) =>
                                                     setStatutoryForm((p) => ({
@@ -1402,6 +1446,7 @@ export function BrsrSectionCEnvTab({
                                             />
                                         </div>
                                         <Input
+                                            disabled={readOnly}
                                             value={statutoryForm.pat_remedial_action || ""}
                                             onChange={(e) =>
                                                 setStatutoryForm((p) => ({
@@ -1425,6 +1470,7 @@ export function BrsrSectionCEnvTab({
                                     </div>
                                     <input
                                         type="checkbox"
+                                        disabled={readOnly}
                                         checked={statutoryForm.has_operations_in_sensitive_areas}
                                         onChange={(e) =>
                                             setStatutoryForm((p) => ({
@@ -1446,6 +1492,7 @@ export function BrsrSectionCEnvTab({
                                     </div>
                                     <input
                                         type="checkbox"
+                                        disabled={readOnly}
                                         checked={statutoryForm.is_compliant_environmental_laws}
                                         onChange={(e) =>
                                             setStatutoryForm((p) => ({
@@ -1457,6 +1504,23 @@ export function BrsrSectionCEnvTab({
                                     />
                                 </div>
                             </div>
+
+                            {/* Principle 6 Statutory Supporting Documents */}
+                            <BrsrPrincipleDocumentsUploader
+                                value={statutoryForm.documents}
+                                onChange={(items) =>
+                                    setStatutoryForm((p) => ({
+                                        ...p,
+                                        documents: normalizeBrsrDocuments(items),
+                                    }))
+                                }
+                                folder={BRSR_STATUTORY_P6_FOLDER}
+                                readOnly={readOnly}
+                                readOnlyReason={readOnlyReason}
+                                title="Principle 6 Statutory Supporting Documents"
+                                description="Attach Consent to Operate (CTO), PAT energy audit certificates, ZLD schematics, or EIA clearances (max 10 MB each). Click Save Ecology Disclosures to persist."
+                                hasUnsavedChanges={hasUnsavedStatutoryDocs}
+                            />
                         </CardBody>
                     </Card>
                 </div>

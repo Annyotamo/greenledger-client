@@ -1,13 +1,23 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import type { BRSRSectionCData } from "@/lib/brsr/types";
+import { BrsrPrincipleDocumentsUploader } from "./BrsrPrincipleDocumentsUploader";
+import { BrsrStatusBanners } from "./BrsrStatusBanners";
+import type { BRSRDocumentItem, BRSRSectionCData } from "@/lib/brsr/types";
 import { useSaveBrsrSectionC } from "@/lib/brsr/hooks";
+import {
+    areBrsrDocumentListsEqual,
+    BRSR_SECTION_C_DOCUMENT_FOLDERS,
+    formatBrsrApiError,
+    normalizeBrsrDocuments,
+    normalizeSectionCData,
+    type BrsrSectionCPrincipleField,
+} from "@/lib/brsr/documents";
 
 export type SgPrincipleKey =
     | "sg-p1"
@@ -19,11 +29,60 @@ export type SgPrincipleKey =
     | "sg-p8"
     | "sg-p9";
 
+const SG_PRINCIPLE_DOC_META: Record<
+    SgPrincipleKey,
+    { field: BrsrSectionCPrincipleField; folder: string; title: string }
+> = {
+    "sg-p1": {
+        field: "principle_1_ethics",
+        folder: BRSR_SECTION_C_DOCUMENT_FOLDERS.principle_1_ethics,
+        title: "Principle 1 Supporting Documents (Ethics & Anti-Bribery)",
+    },
+    "sg-p2": {
+        field: "principle_2_products",
+        folder: BRSR_SECTION_C_DOCUMENT_FOLDERS.principle_2_products,
+        title: "Principle 2 Supporting Documents (LCA, EPR & Sustainable Sourcing)",
+    },
+    "sg-p3": {
+        field: "principle_3_employees",
+        folder: BRSR_SECTION_C_DOCUMENT_FOLDERS.principle_3_employees,
+        title: "Principle 3 Supporting Documents (Workforce Safety & Benefits)",
+    },
+    "sg-p4": {
+        field: "principle_4_stakeholders",
+        folder: BRSR_SECTION_C_DOCUMENT_FOLDERS.principle_4_stakeholders,
+        title: "Principle 4 Supporting Documents (Stakeholder Engagement)",
+    },
+    "sg-p5": {
+        field: "principle_5_human_rights",
+        folder: BRSR_SECTION_C_DOCUMENT_FOLDERS.principle_5_human_rights,
+        title: "Principle 5 Supporting Documents (Human Rights & POSH)",
+    },
+    "sg-p7": {
+        field: "principle_7_policy",
+        folder: BRSR_SECTION_C_DOCUMENT_FOLDERS.principle_7_policy,
+        title: "Principle 7 Supporting Documents (Public Policy & Advocacy)",
+    },
+    "sg-p8": {
+        field: "principle_8_inclusive_growth",
+        folder: BRSR_SECTION_C_DOCUMENT_FOLDERS.principle_8_inclusive_growth,
+        title: "Principle 8 Supporting Documents (Inclusive Growth & MSME)",
+    },
+    "sg-p9": {
+        field: "principle_9_consumer_value",
+        folder: BRSR_SECTION_C_DOCUMENT_FOLDERS.principle_9_consumer_value,
+        title: "Principle 9 Supporting Documents (Privacy & Cybersecurity)",
+    },
+};
+
 interface BrsrSectionCSgTabProps {
     reportingPeriodId: string;
     financialYearLabel: string;
     initialData: BRSRSectionCData | null;
     initialPrinciple?: SgPrincipleKey;
+    readOnly?: boolean;
+    readOnlyReason?: string | null;
+    onUnsavedDocumentsChange?: (hasUnsaved: boolean) => void;
     onSaved?: () => void;
 }
 
@@ -32,6 +91,9 @@ export function BrsrSectionCSgTab({
     financialYearLabel,
     initialData,
     initialPrinciple = "sg-p1",
+    readOnly = false,
+    readOnlyReason = null,
+    onUnsavedDocumentsChange,
     onSaved,
 }: BrsrSectionCSgTabProps) {
     const [selectedPrinciple, setSelectedPrinciple] = useState<SgPrincipleKey>(initialPrinciple);
@@ -42,104 +104,76 @@ export function BrsrSectionCSgTab({
         }
     }, [initialPrinciple]);
 
-    const [formData, setFormData] = useState<BRSRSectionCData>(() => ({
-        reporting_period_id: reportingPeriodId,
-        financial_year_label: financialYearLabel,
-        principle_1_ethics: {
-            fines_penalties_inr: 0,
-            anti_corruption_cases_count: 0,
-            conflict_of_interest_complaints_count: 0,
-            disciplinary_action_cases_count: 0,
-            anti_bribery_training_coverage_percent: 95.0,
-            ...initialData?.principle_1_ethics,
-        },
-        principle_2_products: {
-            rd_capex_esg_percent: 8.5,
-            lca_conducted_projects_count: 2,
-            recycled_input_materials_percent: 18.2,
-            epr_plan_implemented: true,
-            sustainable_sourcing_percent: 45.0,
-            ...initialData?.principle_2_products,
-        },
-        principle_3_employees: {
-            health_and_safety_coverage_percent: 100.0,
-            minimum_wages_compliant: true,
-            maternity_benefits_availed_count: 12,
-            paternity_benefits_availed_count: 8,
-            unionized_workforce_percent: 35.0,
-            median_safety_training_hours: 24.5,
-            lost_time_injury_frequency_rate: 0.42,
-            ...initialData?.principle_3_employees,
-        },
-        principle_4_stakeholders: {
-            consultation_channels: "Annual vendor meets, town halls, investor calls",
-            vulnerable_groups_identified: "Informal waste workers and migrant contract staff",
-            vulnerable_groups_engagement_summary: "Provided health insurance and personal protective equipment",
-            ...initialData?.principle_4_stakeholders,
-        },
-        principle_5_human_rights: {
-            employees_trained_on_human_rights_percent: 90.0,
-            minimum_wages_paid_percent: 100.0,
-            discrimination_cases_count: 0,
-            sexual_harassment_cases_count: 0,
-            child_labor_cases_count: 0,
-            forced_labor_cases_count: 0,
-            ...initialData?.principle_5_human_rights,
-        },
-        principle_7_policy: {
-            trade_association_memberships: ["CII", "FICCI", "Indian Chemical Council"],
-            anti_competitive_conduct_cases_count: 0,
-            public_policy_advocacy_summary: "Advocating for green hydrogen incentives and sustainable supply chain standards",
-            ...initialData?.principle_7_policy,
-        },
-        principle_8_inclusive_growth: {
-            social_impact_assessments_count: 1,
-            resettlement_and_rehabilitation_cases_count: 0,
-            direct_csr_beneficiaries_count: 15000,
-            preferential_procurement_msme_percent: 28.5,
-            local_sourcing_percent: 42.0,
-            ...initialData?.principle_8_inclusive_growth,
-        },
-        principle_9_consumer_value: {
-            data_privacy_complaints_count: 0,
-            cyber_security_incidents_count: 0,
-            product_recalls_count: 0,
-            delivery_and_quality_complaints_count: 4,
-            customer_satisfaction_survey_score: 4.6,
-            cyber_security_policy_in_place: true,
-            ...initialData?.principle_9_consumer_value,
-        },
-        status: initialData?.status || "draft",
-    }));
+    const normalizedInitial = useMemo(
+        () => normalizeSectionCData(initialData, reportingPeriodId, financialYearLabel),
+        [initialData, reportingPeriodId, financialYearLabel],
+    );
+
+    const [formData, setFormData] = useState<BRSRSectionCData>(normalizedInitial);
 
     useEffect(() => {
-        if (initialData) {
-            setFormData(initialData);
-        } else {
-            setFormData((prev) => ({
-                ...prev,
-                reporting_period_id: reportingPeriodId,
-                financial_year_label: financialYearLabel,
-            }));
-        }
-    }, [initialData, reportingPeriodId, financialYearLabel]);
+        setFormData(normalizedInitial);
+    }, [normalizedInitial]);
 
     const saveMutation = useSaveBrsrSectionC();
     const [saveSuccessNotice, setSaveSuccessNotice] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
+
+    const unsavedByField = useMemo(() => {
+        const result = {} as Record<BrsrSectionCPrincipleField, boolean>;
+        for (const meta of Object.values(SG_PRINCIPLE_DOC_META)) {
+            const currentDocs = formData[meta.field].documents;
+            const savedDocs = normalizedInitial[meta.field].documents;
+            result[meta.field] = !areBrsrDocumentListsEqual(currentDocs, savedDocs);
+        }
+        return result;
+    }, [formData, normalizedInitial]);
+
+    const hasAnyUnsavedDocs = useMemo(
+        () => Object.values(unsavedByField).some(Boolean),
+        [unsavedByField],
+    );
+
+    useEffect(() => {
+        onUnsavedDocumentsChange?.(hasAnyUnsavedDocs);
+    }, [hasAnyUnsavedDocs, onUnsavedDocumentsChange]);
 
     const handleSave = async () => {
+        if (readOnly) return;
+        setSaveError(null);
         try {
-            await saveMutation.mutateAsync({
-                ...formData,
-                reporting_period_id: reportingPeriodId,
-                financial_year_label: financialYearLabel,
-            });
+            const fullPayload = normalizeSectionCData(
+                {
+                    ...formData,
+                    reporting_period_id: reportingPeriodId,
+                    financial_year_label: financialYearLabel,
+                },
+                reportingPeriodId,
+                financialYearLabel,
+            );
+            const saved = await saveMutation.mutateAsync(fullPayload);
+            setFormData(normalizeSectionCData(saved, reportingPeriodId, financialYearLabel));
             setSaveSuccessNotice(true);
             setTimeout(() => setSaveSuccessNotice(false), 3000);
             onSaved?.();
         } catch (err) {
             console.error("Failed to save Section C", err);
+            setSaveError(formatBrsrApiError(err, "Failed to save Section C disclosures."));
         }
+    };
+
+    const activeDocMeta = SG_PRINCIPLE_DOC_META[selectedPrinciple];
+    const activeDocuments = formData[activeDocMeta.field].documents;
+
+    const handlePrincipleDocumentsChange = (items: BRSRDocumentItem[]) => {
+        const normalized = normalizeBrsrDocuments(items);
+        setFormData((prev) => ({
+            ...prev,
+            [activeDocMeta.field]: {
+                ...prev[activeDocMeta.field],
+                documents: normalized,
+            },
+        }));
     };
 
     const principlesList: { key: SgPrincipleKey; title: string; desc: string; icon: string }[] = [
@@ -180,7 +214,8 @@ export function BrsrSectionCSgTab({
                         variant="primary"
                         size="sm"
                         onClick={handleSave}
-                        disabled={saveMutation.isPending}
+                        disabled={readOnly || saveMutation.isPending}
+                        title={readOnly ? readOnlyReason || "Read-only mode" : "Save all Section C principles and supporting documents"}
                         className="gap-1.5 shadow-2xs">
                         <MaterialIcon name={saveMutation.isPending ? "sync" : "save"} size="sm" className={saveMutation.isPending ? "animate-spin" : ""} />
                         <span>{saveMutation.isPending ? "Saving..." : "Save Disclosures"}</span>
@@ -188,16 +223,26 @@ export function BrsrSectionCSgTab({
                 </div>
             </div>
 
+            <BrsrStatusBanners
+                readOnly={readOnly}
+                readOnlyReason={readOnlyReason}
+                errorMessage={saveError}
+                onDismissError={() => setSaveError(null)}
+            />
+
             {/* Principles Switcher Chips */}
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 rounded-lg border border-outline-variant bg-surface-container-low p-1.5">
                 {principlesList.map((p) => {
                     const isSelected = selectedPrinciple === p.key;
+                    const docMeta = SG_PRINCIPLE_DOC_META[p.key];
+                    const docCount = formData[docMeta.field].documents.length;
+                    const isDirty = unsavedByField[docMeta.field];
                     return (
                         <button
                             key={p.key}
                             type="button"
                             onClick={() => setSelectedPrinciple(p.key)}
-                            className={`flex flex-col items-center justify-center p-2 rounded-md text-center transition-all cursor-pointer ${
+                            className={`relative flex flex-col items-center justify-center p-2 rounded-md text-center transition-all cursor-pointer ${
                                 isSelected
                                     ? "bg-white text-primary shadow-2xs font-bold"
                                     : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
@@ -206,10 +251,22 @@ export function BrsrSectionCSgTab({
                             <span className="font-sans text-[11px] font-semibold mt-1 truncate w-full">
                                 {p.title.split(":")[0]}
                             </span>
+                            {docCount > 0 && (
+                                <span
+                                    className={`mt-0.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0 font-mono text-[9px] font-semibold ${
+                                        isDirty
+                                            ? "bg-amber-100 text-amber-800"
+                                            : "bg-secondary-container/40 text-on-secondary-container"
+                                    }`}>
+                                    {docCount} {docCount === 1 ? "doc" : "docs"}
+                                </span>
+                            )}
                         </button>
                     );
                 })}
             </div>
+
+            <fieldset disabled={readOnly} className="space-y-6 border-0 p-0 m-0 min-w-0">
 
             {/* PRINCIPLE 1: Ethics, Bribery & Fines */}
             {selectedPrinciple === "sg-p1" && (
@@ -563,50 +620,60 @@ export function BrsrSectionCSgTab({
                     </CardHeader>
                     <CardBody className="p-card-padding space-y-4">
                         <div className="space-y-1">
-                            <label className="text-xs font-semibold text-on-surface">Consultation Channels Used</label>
+                            <label className="text-xs font-semibold text-on-surface">
+                                Consultation Channels Used (comma-separated)
+                            </label>
                             <Input
-                                value={formData.principle_4_stakeholders.consultation_channels}
+                                value={formData.principle_4_stakeholders.consultation_channels.join(", ")}
                                 onChange={(e) =>
                                     setFormData((prev) => ({
                                         ...prev,
                                         principle_4_stakeholders: {
                                             ...prev.principle_4_stakeholders,
-                                            consultation_channels: e.target.value,
+                                            consultation_channels: e.target.value
+                                                .split(",")
+                                                .map((s) => s.trim())
+                                                .filter(Boolean),
                                         },
                                     }))
                                 }
-                                placeholder="Townhalls, vendor meets, surveys, open houses"
+                                placeholder="Townhalls, CSR Boards, Vendor Meets"
                                 className="text-xs"
                             />
                         </div>
-                        <div className="space-y-1">
-                            <label className="text-xs font-semibold text-on-surface">Vulnerable Groups Identified</label>
-                            <Input
-                                value={formData.principle_4_stakeholders.vulnerable_groups_identified}
+                        <div className="flex items-center justify-between rounded-lg border border-outline-variant p-3">
+                            <div>
+                                <p className="text-xs font-semibold text-primary">Vulnerable &amp; Marginalized Groups Identified</p>
+                                <p className="text-[11px] text-on-surface-variant">
+                                    Whether vulnerable/marginalized stakeholder groups have been identified for targeted engagement
+                                </p>
+                            </div>
+                            <input
+                                type="checkbox"
+                                checked={formData.principle_4_stakeholders.vulnerable_groups_identified}
                                 onChange={(e) =>
                                     setFormData((prev) => ({
                                         ...prev,
                                         principle_4_stakeholders: {
                                             ...prev.principle_4_stakeholders,
-                                            vulnerable_groups_identified: e.target.value,
+                                            vulnerable_groups_identified: e.target.checked,
                                         },
                                     }))
                                 }
-                                placeholder="Informal workers, contract staff, local indigenous communities"
-                                className="text-xs"
+                                className="h-4 w-4 rounded text-primary focus:ring-primary cursor-pointer"
                             />
                         </div>
                         <div className="space-y-1">
                             <label className="text-xs font-semibold text-on-surface">Engagement Summary</label>
                             <textarea
                                 rows={3}
-                                value={formData.principle_4_stakeholders.vulnerable_groups_engagement_summary}
+                                value={formData.principle_4_stakeholders.vulnerable_groups_engagement_summary ?? ""}
                                 onChange={(e) =>
                                     setFormData((prev) => ({
                                         ...prev,
                                         principle_4_stakeholders: {
                                             ...prev.principle_4_stakeholders,
-                                            vulnerable_groups_engagement_summary: e.target.value,
+                                            vulnerable_groups_engagement_summary: e.target.value || null,
                                         },
                                     }))
                                 }
@@ -757,13 +824,13 @@ export function BrsrSectionCSgTab({
                             <label className="text-xs font-semibold text-on-surface">Public Policy Advocacy Summary</label>
                             <textarea
                                 rows={3}
-                                value={formData.principle_7_policy.public_policy_advocacy_summary}
+                                value={formData.principle_7_policy.public_policy_advocacy_summary ?? ""}
                                 onChange={(e) =>
                                     setFormData((prev) => ({
                                         ...prev,
                                         principle_7_policy: {
                                             ...prev.principle_7_policy,
-                                            public_policy_advocacy_summary: e.target.value,
+                                            public_policy_advocacy_summary: e.target.value || null,
                                         },
                                     }))
                                 }
@@ -895,16 +962,17 @@ export function BrsrSectionCSgTab({
                         </div>
 
                         <div className="space-y-1">
-                            <label className="text-xs font-semibold text-on-surface">Customer Satisfaction Score (out of 5)</label>
+                            <label className="text-xs font-semibold text-on-surface">Customer Satisfaction Score (0–100)</label>
                             <Input
                                 type="number"
-                                value={formData.principle_9_consumer_value.customer_satisfaction_survey_score}
+                                value={formData.principle_9_consumer_value.customer_satisfaction_survey_score ?? ""}
                                 onChange={(e) =>
                                     setFormData((prev) => ({
                                         ...prev,
                                         principle_9_consumer_value: {
                                             ...prev.principle_9_consumer_value,
-                                            customer_satisfaction_survey_score: Number(e.target.value) || 0,
+                                            customer_satisfaction_survey_score:
+                                                e.target.value === "" ? null : Number(e.target.value),
                                         },
                                     }))
                                 }
@@ -935,6 +1003,18 @@ export function BrsrSectionCSgTab({
                     </CardBody>
                 </Card>
             )}
+            </fieldset>
+
+            {/* Supporting Documents Uploader for the Active Principle (P1-P5, P7-P9) */}
+            <BrsrPrincipleDocumentsUploader
+                value={activeDocuments}
+                onChange={handlePrincipleDocumentsChange}
+                folder={activeDocMeta.folder}
+                readOnly={readOnly}
+                readOnlyReason={readOnlyReason}
+                title={activeDocMeta.title}
+                hasUnsavedChanges={unsavedByField[activeDocMeta.field]}
+            />
         </div>
     );
 }

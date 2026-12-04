@@ -4,6 +4,7 @@ import { Suspense, useState, useEffect, useMemo } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useReportingPeriods } from "@/lib/reportingPeriods/hooks";
 import {
+    useBrsrAccess,
     useBrsrConsolidatedDashboard,
     useBrsrSectionA,
     useBrsrSectionB,
@@ -11,6 +12,7 @@ import {
     useSaveBrsrSectionA,
 } from "@/lib/brsr/hooks";
 import { getBrsrFullReportPdf } from "@/lib/brsr/api";
+import { formatBrsrApiError } from "@/lib/brsr/documents";
 import { BrsrWorkspaceHeader } from "@/components/brsr/BrsrWorkspaceHeader";
 import { BrsrFilingRail, type BrsrSectionKey } from "@/components/brsr/BrsrFilingRail";
 import { BrsrOverviewTab } from "@/components/brsr/BrsrOverviewTab";
@@ -20,6 +22,7 @@ import { BrsrSectionCEnvTab, type EnvSubSection } from "@/components/brsr/BrsrSe
 import { BrsrSectionCSgTab, type SgPrincipleKey } from "@/components/brsr/BrsrSectionCSgTab";
 import { BrsrReviewExportTab } from "@/components/brsr/BrsrReviewExportTab";
 import { BrsrLivePdfModal } from "@/components/brsr/BrsrLivePdfModal";
+import { BrsrStatusBanners } from "@/components/brsr/BrsrStatusBanners";
 import { ProtectedRoute } from "@/components/rbac/ProtectedRoute";
 import type { BRSRStatus } from "@/lib/brsr/types";
 
@@ -45,10 +48,20 @@ function BrsrWorkspaceContent() {
     }, [periods, selectedPeriodId]);
 
     const fyLabel = activePeriod?.name || "FY 2024-25";
+    const { isReadOnly, readOnlyReason } = useBrsrAccess(activePeriod);
 
     // 2. Active Section Navigation
     const sectionParam = searchParams.get("section") as BrsrSectionKey | null;
     const [activeSection, setActiveSection] = useState<BrsrSectionKey>(sectionParam || "overview");
+    const [hasUnsavedSgDocs, setHasUnsavedSgDocs] = useState(false);
+    const [hasUnsavedEnvDocs, setHasUnsavedEnvDocs] = useState(false);
+    const hasUnsavedDocuments = hasUnsavedSgDocs || hasUnsavedEnvDocs;
+
+    const handlePeriodChange = (id: string) => {
+        setSelectedPeriodId(id);
+        setHasUnsavedSgDocs(false);
+        setHasUnsavedEnvDocs(false);
+    };
 
     useEffect(() => {
         if (sectionParam) {
@@ -115,10 +128,20 @@ function BrsrWorkspaceContent() {
     const [isSaving, setIsSaving] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
+    const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
     const saveSectionAMutation = useSaveBrsrSectionA();
 
+    const confirmUnsavedDocsForPdf = () => {
+        if (!hasUnsavedDocuments) return true;
+        return window.confirm(
+            "You have unsaved supporting document attachments. The PDF only renders documents already saved to the database. Export PDF anyway?",
+        );
+    };
+
     const handleSaveDraft = async () => {
+        if (isReadOnly) return;
+        setWorkspaceError(null);
         setIsSaving(true);
         try {
             if (sectionAQuery.data) {
@@ -130,13 +153,21 @@ function BrsrWorkspaceContent() {
             dashboardQuery.refetch();
         } catch (err) {
             console.error("Draft save error", err);
+            setWorkspaceError(formatBrsrApiError(err, "Failed to save draft."));
         } finally {
             setIsSaving(false);
         }
     };
 
+    const handleOpenPdfPreview = () => {
+        if (!confirmUnsavedDocsForPdf()) return;
+        setIsPdfModalOpen(true);
+    };
+
     const handleExportMasterPdf = async () => {
         if (!selectedPeriodId) return;
+        if (!confirmUnsavedDocsForPdf()) return;
+        setWorkspaceError(null);
         try {
             const blob = await getBrsrFullReportPdf(selectedPeriodId);
             const url = window.URL.createObjectURL(blob);
@@ -149,13 +180,16 @@ function BrsrWorkspaceContent() {
             window.URL.revokeObjectURL(url);
         } catch (err) {
             console.error("PDF export failed", err);
+            setWorkspaceError(formatBrsrApiError(err, "Failed to export Master BRSR PDF."));
         }
     };
 
     const handleSubmitFiling = async () => {
+        if (isReadOnly) return;
         if (!window.confirm("Are you sure you want to submit the complete BRSR filing for statutory verification?")) {
             return;
         }
+        setWorkspaceError(null);
         setIsSubmitting(true);
         try {
             if (sectionAQuery.data) {
@@ -169,6 +203,7 @@ function BrsrWorkspaceContent() {
             sectionAQuery.refetch();
         } catch (err) {
             console.error("Submission error", err);
+            setWorkspaceError(formatBrsrApiError(err, "Failed to submit BRSR filing."));
         } finally {
             setIsSubmitting(false);
         }
@@ -193,18 +228,28 @@ function BrsrWorkspaceContent() {
             <BrsrWorkspaceHeader
                 periods={periods}
                 selectedPeriodId={selectedPeriodId}
-                onPeriodChange={(id) => setSelectedPeriodId(id)}
+                onPeriodChange={handlePeriodChange}
                 status={status}
                 completionPercentage={completionPercentage}
                 completedSectionsCount={completedSectionsCount}
                 totalSectionsCount={totalSectionsCount}
                 isSaving={isSaving}
                 onSaveDraft={handleSaveDraft}
-                onOpenPdfPreview={() => setIsPdfModalOpen(true)}
+                onOpenPdfPreview={handleOpenPdfPreview}
                 onExportPdf={handleExportMasterPdf}
                 onSubmitFiling={handleSubmitFiling}
                 isSubmitting={isSubmitting}
+                readOnly={isReadOnly}
+                readOnlyReason={readOnlyReason}
+                hasUnsavedDocuments={hasUnsavedDocuments}
             />
+
+            {workspaceError && (
+                <BrsrStatusBanners
+                    errorMessage={workspaceError}
+                    onDismissError={() => setWorkspaceError(null)}
+                />
+            )}
 
             {/* Two-Tier Layout: Filing Rail + Content Workspace */}
             <div className="flex flex-col lg:flex-row gap-6 items-start">
@@ -238,6 +283,8 @@ function BrsrWorkspaceContent() {
                                     ? "csr"
                                     : "entity"
                             }
+                            readOnly={isReadOnly}
+                            readOnlyReason={readOnlyReason}
                             onSaved={() => {
                                 sectionAQuery.refetch();
                                 dashboardQuery.refetch();
@@ -251,6 +298,8 @@ function BrsrWorkspaceContent() {
                             financialYearLabel={fyLabel}
                             initialData={sectionBQuery.data ?? null}
                             initialSubSection={activeSection === "section-b-governance" ? "governance" : "policy"}
+                            readOnly={isReadOnly}
+                            readOnlyReason={readOnlyReason}
                             onSaved={() => {
                                 sectionBQuery.refetch();
                                 dashboardQuery.refetch();
@@ -262,6 +311,9 @@ function BrsrWorkspaceContent() {
                         <BrsrSectionCEnvTab
                             reportingPeriod={activePeriod}
                             initialSubSection={envSubSectionMap[activeSection] || "energy"}
+                            readOnly={isReadOnly}
+                            readOnlyReason={readOnlyReason}
+                            onUnsavedDocumentsChange={setHasUnsavedEnvDocs}
                             onSaved={() => {
                                 dashboardQuery.refetch();
                             }}
@@ -274,6 +326,9 @@ function BrsrWorkspaceContent() {
                             financialYearLabel={fyLabel}
                             initialData={sectionCQuery.data ?? null}
                             initialPrinciple={activeSection as SgPrincipleKey}
+                            readOnly={isReadOnly}
+                            readOnlyReason={readOnlyReason}
+                            onUnsavedDocumentsChange={setHasUnsavedSgDocs}
                             onSaved={() => {
                                 sectionCQuery.refetch();
                                 dashboardQuery.refetch();
@@ -288,6 +343,9 @@ function BrsrWorkspaceContent() {
                             status={status}
                             onSubmitFiling={handleSubmitFiling}
                             isSubmitting={isSubmitting}
+                            readOnly={isReadOnly}
+                            readOnlyReason={readOnlyReason}
+                            hasUnsavedDocuments={hasUnsavedDocuments}
                         />
                     )}
                 </div>

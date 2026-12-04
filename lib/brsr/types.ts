@@ -4,21 +4,92 @@ export type BrsrReportingPeriod = {
     reporting_year: number;
     period_start: string;
     period_end: string;
-    period_status: "open" | "closed" | "locked";
+    period_status: "open" | "closed" | "locked" | "archived";
 };
+
+export interface APIErrorValidationItem {
+    location: string;
+    location_parts: Array<string | number>;
+    position: number | null;
+    message: string;
+    type: string;
+    expected: string | null;
+    context: Record<string, unknown>;
+    body_snippet?: string;
+}
+
+export interface APIErrorPayload {
+    error_code: string;
+    detail: string | null;
+    validation: APIErrorValidationItem[] | null;
+}
 
 export interface APIResponse<T> {
     success: boolean;
     status_code: number;
     message: string;
     data: T;
-    error: any;
+    error: APIErrorPayload | null;
     method?: string;
     path?: string;
     timestamp?: string;
 }
 
 export type BRSRStatus = "draft" | "submitted" | "verified" | "approved" | "rejected";
+export type ActivityStatus = BRSRStatus;
+
+export const BRSR_EVIDENCE_TYPES = [
+    "Board approved policy",
+    "Board and committee meeting minutes",
+    "Code of conduct",
+    "Annual report extract",
+    "Regulator order or penalty notice",
+    "Disciplinary action records (bribery or corruption)",
+    "Conflict of interest declarations",
+    "Related party transaction register",
+    "Industry association membership records",
+    "Whistleblower or vigilance complaint register",
+    "Data breach or cyber security incident log",
+    "Statutory or secretarial audit report",
+    "Other",
+] as const;
+
+export type BRSREvidenceType = (typeof BRSR_EVIDENCE_TYPES)[number];
+
+export interface BRSRDocumentItem {
+    url: string;
+    evidence_type: BRSREvidenceType;
+}
+
+export interface BRSRDocumentInputItem {
+    url: string;
+    evidence_type?: BRSREvidenceType | string | null;
+}
+
+/** Input allows bare URL string(s), typed object(s), mixed arrays, or null/undefined. */
+export type BRSRDocumentsInput =
+    | string
+    | string[]
+    | BRSRDocumentItem
+    | BRSRDocumentItem[]
+    | BRSRDocumentInputItem
+    | Array<string | BRSRDocumentInputItem>
+    | null;
+
+/** Backend always normalizes and returns typed BRSRDocumentItem[]. */
+export type BRSRDocumentsOutput = BRSRDocumentItem[];
+
+export interface BRSREvidenceTypesData {
+    evidence_types: BRSREvidenceType[];
+}
+
+export type BRSREvidenceTypesResponse = APIResponse<BRSREvidenceTypesData>;
+
+export interface TenantS3UploadResponseData {
+    object_key: string;
+    url: string;
+    view_url: string;
+}
 
 // ==========================================
 // SECTION A: GENERAL DISCLOSURES
@@ -195,87 +266,122 @@ export type BRSRSectionBResponse = APIResponse<BRSRSectionBData | null>;
 // SECTION C: SOCIAL & GOVERNANCE PRINCIPLES
 // ==========================================
 
-export interface BRSRP1Ethics {
-    fines_penalties_inr: number;
+export interface BRSRP1Ethics<TDoc = BRSRDocumentsOutput> {
+    fines_penalties_inr: string | number;
     anti_corruption_cases_count: number;
     conflict_of_interest_complaints_count: number;
     disciplinary_action_cases_count: number;
-    anti_bribery_training_coverage_percent: number;
+    anti_bribery_training_coverage_percent: string | number;
+    documents: TDoc;
 }
 
-export interface BRSRP2Products {
-    rd_capex_esg_percent: number;
+export interface BRSRP2Products<TDoc = BRSRDocumentsOutput> {
+    rd_capex_esg_percent: string | number;
     lca_conducted_projects_count: number;
-    recycled_input_materials_percent: number;
+    recycled_input_materials_percent: string | number;
     epr_plan_implemented: boolean;
-    sustainable_sourcing_percent: number;
+    sustainable_sourcing_percent: string | number;
+    documents: TDoc;
 }
 
-export interface BRSRP3Employees {
-    health_and_safety_coverage_percent: number;
+export interface BRSRP3Employees<TDoc = BRSRDocumentsOutput> {
+    health_and_safety_coverage_percent: string | number;
     minimum_wages_compliant: boolean;
     maternity_benefits_availed_count: number;
     paternity_benefits_availed_count: number;
-    unionized_workforce_percent: number;
-    median_safety_training_hours: number;
-    lost_time_injury_frequency_rate: number;
+    unionized_workforce_percent: string | number;
+    median_safety_training_hours: string | number;
+    lost_time_injury_frequency_rate: string | number;
+    documents: TDoc;
 }
 
-export interface BRSRP4Stakeholders {
-    consultation_channels: string;
-    vulnerable_groups_identified: string;
-    vulnerable_groups_engagement_summary: string;
+export interface BRSRP4Stakeholders<TDoc = BRSRDocumentsOutput> {
+    consultation_channels: string[];
+    vulnerable_groups_identified: boolean;
+    vulnerable_groups_engagement_summary: string | null;
+    documents: TDoc;
 }
 
-export interface BRSRP5HumanRights {
-    employees_trained_on_human_rights_percent: number;
-    minimum_wages_paid_percent: number;
+export interface BRSRP5HumanRights<TDoc = BRSRDocumentsOutput> {
+    employees_trained_on_human_rights_percent: string | number;
+    minimum_wages_paid_percent: string | number;
     discrimination_cases_count: number;
     sexual_harassment_cases_count: number;
     child_labor_cases_count: number;
     forced_labor_cases_count: number;
+    documents: TDoc;
 }
 
-export interface BRSRP7Policy {
+export interface BRSRP7Policy<TDoc = BRSRDocumentsOutput> {
     trade_association_memberships: string[];
     anti_competitive_conduct_cases_count: number;
-    public_policy_advocacy_summary: string;
+    public_policy_advocacy_summary: string | null;
+    documents: TDoc;
 }
 
-export interface BRSRP8InclusiveGrowth {
+export interface BRSRP8InclusiveGrowth<TDoc = BRSRDocumentsOutput> {
     social_impact_assessments_count: number;
     resettlement_and_rehabilitation_cases_count: number;
     direct_csr_beneficiaries_count: number;
-    preferential_procurement_msme_percent: number;
-    local_sourcing_percent: number;
+    preferential_procurement_msme_percent: string | number;
+    local_sourcing_percent: string | number;
+    documents: TDoc;
 }
 
-export interface BRSRP9ConsumerValue {
+export interface BRSRP9ConsumerValue<TDoc = BRSRDocumentsOutput> {
     data_privacy_complaints_count: number;
     cyber_security_incidents_count: number;
     product_recalls_count: number;
     delivery_and_quality_complaints_count: number;
-    customer_satisfaction_survey_score: number;
+    customer_satisfaction_survey_score: string | number | null;
     cyber_security_policy_in_place: boolean;
+    documents: TDoc;
 }
+
+export type Principle1Ethics<TDoc = BRSRDocumentsOutput> = BRSRP1Ethics<TDoc>;
+export type Principle2Products<TDoc = BRSRDocumentsOutput> = BRSRP2Products<TDoc>;
+export type Principle3Employees<TDoc = BRSRDocumentsOutput> = BRSRP3Employees<TDoc>;
+export type Principle4Stakeholders<TDoc = BRSRDocumentsOutput> = BRSRP4Stakeholders<TDoc>;
+export type Principle5HumanRights<TDoc = BRSRDocumentsOutput> = BRSRP5HumanRights<TDoc>;
+export type Principle7Policy<TDoc = BRSRDocumentsOutput> = BRSRP7Policy<TDoc>;
+export type Principle8InclusiveGrowth<TDoc = BRSRDocumentsOutput> = BRSRP8InclusiveGrowth<TDoc>;
+export type Principle9ConsumerValue<TDoc = BRSRDocumentsOutput> = BRSRP9ConsumerValue<TDoc>;
 
 export interface BRSRSectionCData {
     id?: string;
     tenant_id?: string;
     reporting_period_id: string;
     financial_year_label: string;
-    principle_1_ethics: BRSRP1Ethics;
-    principle_2_products: BRSRP2Products;
-    principle_3_employees: BRSRP3Employees;
-    principle_4_stakeholders: BRSRP4Stakeholders;
-    principle_5_human_rights: BRSRP5HumanRights;
-    principle_7_policy: BRSRP7Policy;
-    principle_8_inclusive_growth: BRSRP8InclusiveGrowth;
-    principle_9_consumer_value: BRSRP9ConsumerValue;
+    principle_1_ethics: BRSRP1Ethics<BRSRDocumentsOutput>;
+    principle_2_products: BRSRP2Products<BRSRDocumentsOutput>;
+    principle_3_employees: BRSRP3Employees<BRSRDocumentsOutput>;
+    principle_4_stakeholders: BRSRP4Stakeholders<BRSRDocumentsOutput>;
+    principle_5_human_rights: BRSRP5HumanRights<BRSRDocumentsOutput>;
+    principle_7_policy: BRSRP7Policy<BRSRDocumentsOutput>;
+    principle_8_inclusive_growth: BRSRP8InclusiveGrowth<BRSRDocumentsOutput>;
+    principle_9_consumer_value: BRSRP9ConsumerValue<BRSRDocumentsOutput>;
     status: BRSRStatus;
+    verified_by?: string | null;
+    verified_at?: string | null;
     created_at?: string;
     updated_at?: string;
 }
+
+export interface BRSRSectionCSaveInput {
+    reporting_period_id: string;
+    financial_year_label?: string;
+    principle_1_ethics?: Partial<BRSRP1Ethics<BRSRDocumentsInput>>;
+    principle_2_products?: Partial<BRSRP2Products<BRSRDocumentsInput>>;
+    principle_3_employees?: Partial<BRSRP3Employees<BRSRDocumentsInput>>;
+    principle_4_stakeholders?: Partial<BRSRP4Stakeholders<BRSRDocumentsInput>>;
+    principle_5_human_rights?: Partial<BRSRP5HumanRights<BRSRDocumentsInput>>;
+    principle_7_policy?: Partial<BRSRP7Policy<BRSRDocumentsInput>>;
+    principle_8_inclusive_growth?: Partial<BRSRP8InclusiveGrowth<BRSRDocumentsInput>>;
+    principle_9_consumer_value?: Partial<BRSRP9ConsumerValue<BRSRDocumentsInput>>;
+    status?: ActivityStatus;
+}
+
+export type BRSRSectionCRecordResponse = Required<Pick<BRSRSectionCData, "id" | "tenant_id" | "reporting_period_id" | "financial_year_label" | "principle_1_ethics" | "principle_2_products" | "principle_3_employees" | "principle_4_stakeholders" | "principle_5_human_rights" | "principle_7_policy" | "principle_8_inclusive_growth" | "principle_9_consumer_value" | "status" | "verified_by" | "verified_at" | "created_at" | "updated_at">>;
 
 export type BRSRSectionCResponse = APIResponse<BRSRSectionCData | null>;
 
@@ -337,9 +443,34 @@ export interface BRSRStatutoryDisclosureData {
     non_compliance_details: BRSRNonComplianceDetail[];
     has_water_stress_operations: boolean;
     water_stress_details: BRSRWaterStressDetail[];
+    documents: BRSRDocumentsOutput;
     status: BRSRStatus;
+    verified_by?: string | null;
+    verified_at?: string | null;
     created_at?: string;
     updated_at?: string;
+}
+
+export interface BRSRStatutoryDisclosureSaveInput {
+    reporting_period_id: string;
+    financial_year_label?: string;
+    is_pat_designated_consumer?: boolean;
+    pat_targets_achieved?: boolean | null;
+    pat_remedial_action?: string | null;
+    has_zld_mechanism?: boolean;
+    zld_treatment_details?: string | null;
+    has_ghg_reduction_projects?: boolean;
+    ghg_reduction_details?: BRSRGhgReductionProject[] | null;
+    waste_management_practices?: string | null;
+    has_operations_in_sensitive_areas?: boolean;
+    sensitive_areas_details?: BRSRSensitiveAreaDetail[] | null;
+    eia_projects?: BRSREIAProject[] | null;
+    is_compliant_environmental_laws?: boolean;
+    non_compliance_details?: BRSRNonComplianceDetail[] | null;
+    has_water_stress_operations?: boolean;
+    water_stress_details?: BRSRWaterStressDetail[] | null;
+    documents?: BRSRDocumentsInput;
+    status?: ActivityStatus;
 }
 
 export type BRSRStatutoryDisclosureResponse = APIResponse<BRSRStatutoryDisclosureData | null>;

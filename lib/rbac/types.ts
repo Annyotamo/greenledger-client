@@ -29,6 +29,7 @@ export type FeatureKey =
     | "reporting_periods"
     // Performance & Governance
     | "analytics"
+    | "ai_assistant"
     | "team_members"
     | "audit_trails";
 
@@ -58,6 +59,7 @@ export interface UINavigationManifest {
     facilities: boolean;
     reporting_periods: boolean;
     analytics: boolean;
+    ai_assistant: boolean;
     team_members: boolean;
     audit_trails: boolean;
     [key: string]: boolean | Scope3CategoriesNav;

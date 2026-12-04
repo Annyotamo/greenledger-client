@@ -1,0 +1,736 @@
+===============================================================================
+     GREENLEDGER ESG — CUSTOM AI CHATBOT FRONTEND INTEGRATION GUIDE
+===============================================================================
+Target Audience : Frontend Engineers & Frontend AI Coding Agents (Next.js / React)
+Backend Version : 1.0.0 (FastAPI)
+Base API URL    : /api/v1  (Frontend `privateApi` uses NEXT_PUBLIC_BASE_URL ending in /api/v1)
+Auth Model      : Authenticated Tenant Users ONLY (Bearer JWT + RBAC `ai_assistant`)
+Last Updated    : 2026-12-03
+===============================================================================
+
+-------------------------------------------------------------------------------
+TABLE OF CONTENTS
+-------------------------------------------------------------------------------
+1. SUMMARY OF ALL BACKEND CHANGES ADDED FOR THE CUSTOM AI CHATBOT
+2. RBAC & PERMISSION CHANGES (CRITICAL FOR FRONTEND SIDEBAR, FAB & TEAM DRAWER)
+3. STANDARD API ENVELOPE & GLOBAL ERROR FORMAT
+4. COMPLETE ENDPOINT REFERENCE (REQUESTS, RESPONSES, QUERY PARAMS, EXAMPLES)
+   4.1 GET  /tenant/assistant/quota
+   4.2 POST /tenant/assistant/chat
+   4.3 GET  /tenant/assistant/sessions
+   4.4 GET  /tenant/assistant/sessions/{session_id}
+   4.5 DELETE /tenant/assistant/sessions/{session_id}
+5. TYPESCRIPT TYPES & ENUMS (COPY-READY)
+6. COMPLETE ERROR CATALOG (ALL POSSIBLE HTTP STATUS CODES & ERROR_CODES)
+7. UI / UX IMPLEMENTATION SPEC ("LIMIT LIGHT", CHAT MEMORY, GUARDRAILS)
+8. FRONTEND IMPLEMENTATION CHECKLIST (EXACT FILES TO UPDATE)
+
+
+===============================================================================
+1. SUMMARY OF ALL BACKEND CHANGES ADDED FOR THE CUSTOM AI CHATBOT
+===============================================================================
+The GreenLedger backend now includes a production-grade, tenant-isolated,
+RBAC-gated AI Assistant powered by Gemini 2.5 Flash and grounded strictly in an
+8-part curated GreenLedger Knowledge Base (`app/assets/knowledge/*.md`).
+
+What was built on the backend:
+1. Authenticated Only (No Public Bot):
+   - All assistant endpoints live under `/api/v1/tenant/assistant/*` and require:
+     a) Valid Bearer JWT (`get_current_user` + `get_current_tenant`)
+     b) Active user and active tenant
+     c) RBAC permission `ai_assistant` >= `read` (`require_read(FeatureKey.AI_ASSISTANT)`).
+2. New RBAC Feature Key (`ai_assistant`):
+   - Added `FeatureKey.AI_ASSISTANT = "ai_assistant"`.
+   - Default role access:
+     * `TENANT_OWNER`: `admin`
+     * `TENANT_ADMIN`: `admin`
+     * `ESG_TEAM`: `none` (blocked by default -> HTTP 403)
+     * `FACILITY_HEAD`: `none` (blocked by default -> HTTP 403)
+     * `AUDITOR`: `none` (blocked by default -> HTTP 403)
+   - Team Member Unlocking: If a `TENANT_OWNER` or `TENANT_ADMIN` grants
+     `custom_permissions["ai_assistant"] = "read"` (or `"write"` / `"admin"`)
+     via `PATCH /api/v1/tenant/user/{userId}/permissions`, that team member can
+     immediately access the chatbot.
+   - `GET /user/auth/me` and `GET /user/auth/permissions` now return:
+     * `permissions["ai_assistant"]` / `effective_permissions["ai_assistant"]`
+     * `ui_navigation["ai_assistant"]` (`boolean`)
+3. Database-Backed Chat Memory & Isolation (`assistant_sessions`, `assistant_messages`):
+   - Every session and message is strictly scoped to `(tenant_id, user_id)`.
+   - User A can NEVER see or continue User B's session (even in the same tenant).
+   - Each session supports up to `max_turns_per_session` (default: `20` user turns).
+   - Sliding-window history (last `10` in-scope messages) is automatically sent
+     to Gemini on follow-up turns. Prior off-topic rejected turns are excluded
+     from Gemini context.
+   - Sessions support soft deletion (`DELETE /tenant/assistant/sessions/{id}`).
+4. Security, Anti-Hallucination & Zero-Token Pre-LLM Guardrails:
+   - Input normalization + character limits (`max_input_chars`, default `800`).
+   - Pre-LLM checks (0 Gemini tokens spent) reject empty strings, pure symbols,
+     pure digits, repeated-character spam, low-entropy gibberish, long
+     keyboard-mash strings, and prompt-injection/jailbreak attempts.
+   - Gemini is configured with `temperature = 0.1`, `max_output_tokens = 600`,
+     and structured JSON output (`in_scope`, `category`, `answer`).
+   - Off-topic questions ("tell me a joke", general coding, politics, trivia)
+     are flagged `in_scope: false` with a 1-sentence refusal.
+   - Off-topic Strike Cooldown: `3` off-topic or policy-blocked attempts within
+     10 minutes trigger an automatic `10`-minute cooldown (`429`).
+5. Multi-Layer Rate Limiting & "Limit Light" Quota System:
+   - Per-user concurrent request lock (prevents double-click / parallel spam).
+   - Minimum cooldown gap between messages (default: `2` seconds).
+   - Sliding-window RPM caps: User (`8/min`), Tenant (`25/min`), Global (`12/min`).
+   - Daily budgets: User (`30` messages/day, `150,000` tokens/day), Tenant
+     (`200` messages/day, `1,000,000` tokens/day).
+   - `GET /tenant/assistant/quota` returns a traffic-light enum (`limit_light`:
+     `"green" | "amber" | "red"`) so the UI can render a live quota badge.
+6. Audit Trails:
+   - New `AuditLogEventType` values:
+     `ai_assistant_session_created`, `ai_assistant_session_deleted`,
+     `ai_assistant_policy_blocked` under `module: "ai_assistant"`.
+
+
+===============================================================================
+2. RBAC & PERMISSION CHANGES (CRITICAL FOR FRONTEND)
+===============================================================================
+Because the frontend already has an `AiAssistantFAB.tsx` ("Ask Assistant / AI
+Insights Ready" button) and a Team Members `ManagePermissionsDrawer.tsx`, make
+these exact updates on the frontend:
+
+1. Update Frontend RBAC Types & Feature Lists (`lib/rbac/types.ts`, `constants.ts`):
+   - Add `"ai_assistant"` to `FeatureKey` union.
+   - Add `ai_assistant: boolean` to `UINavigationManifest`.
+   - Add `"ai_assistant"` to `ROLE_DEFAULT_PERMISSIONS`:
+     * `TENANT_OWNER`: `"admin"`
+     * `TENANT_ADMIN`: `"admin"`
+     * `ESG_TEAM`: `"none"`
+     * `FACILITY_HEAD`: `"none"`
+     * `AUDITOR`: `"none"`
+   - Note on `ManagePermissionsDrawer` (`components/teamMembers/`):
+     Add an entry for `ai_assistant` (e.g., Label: `"AI Assistant"`, Description:
+     `"In-app GreenLedger ESG AI assistant chatbot"`). Setting it to `"read"`,
+     `"write"`, or `"admin"` unlocks the chatbot for that team member; `"none"`
+     hides/blocks it.
+     (Reminder: Backend `PATCH /tenant/user/{userId}/permissions` uses `"none"`,
+     `"read"`, `"write"`, `"admin"` — any non-`"none"` level satisfies
+     `require_read(FeatureKey.AI_ASSISTANT)`.)
+
+2. Gate the Chatbot UI (`AiAssistantFAB.tsx`, Sidebar, or Assistant Drawer):
+   - Check `user?.ui_navigation?.ai_assistant === true` (or `usePermission("ai_assistant", "read")`).
+   - If `false`, HIDE the `AiAssistantFAB` / assistant entry point completely
+     (and guard any `/assistant` route with `<ProtectedRoute feature="ai_assistant" requiredLevel="read" />`).
+   - Do NOT render the chatbot for unauthenticated pages (`/login`, `/register`,
+     public marketing pages).
+
+3. Note on `privateApi` Response Interceptor (`lib/http/client.ts`):
+   - In `lib/http/client.ts`, HTTP `403` with `error_code === "AUTH_PERMISSION_DENIED"`
+     dispatches `"app:access-denied"`.
+   - HTTP `401` clears auth token and redirects to `/login`.
+   - HTTP `400`, `404`, `422`, `429`, `503` must be handled gracefully inline in
+     the chat UI (do NOT redirect or log out on `400`/`429`/`503`).
+   - IMPORTANT: Consider increasing Axios timeout for `POST /tenant/assistant/chat`
+     to `35000` ms (`35s`), because backend `gemini_timeout_seconds` is `30s`
+     and `privateApi`'s default `15000ms` timeout could prematurely abort valid
+     longer answers!
+
+
+===============================================================================
+3. STANDARD API ENVELOPE & GLOBAL ERROR FORMAT
+===============================================================================
+Every endpoint under `/api/v1/tenant/assistant/*` returns `APIResponse<T>`:
+
+Success Envelope:
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "...",
+  "data": { ... },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/tenant/assistant/chat",
+  "timestamp": "2026-12-03T12:50:00.123456Z"
+}
+```
+
+Error Envelope:
+```json
+{
+  "success": false,
+  "status_code": 429,
+  "message": "Rate limit reached for your account. Please wait a minute before asking another question.",
+  "data": null,
+  "error": {
+    "error_code": "ASSISTANT_RATE_LIMIT_EXCEEDED",
+    "detail": "Rate limit reached for your account. Please wait a minute before asking another question. Retry after 42 seconds.",
+    "validation": null
+  },
+  "method": "POST",
+  "path": "/api/v1/tenant/assistant/chat",
+  "timestamp": "2026-12-03T12:50:00.123456Z"
+}
+```
+
+Validation Error Envelope (HTTP 422):
+```json
+{
+  "success": false,
+  "status_code": 422,
+  "message": "Request validation failed",
+  "data": null,
+  "error": {
+    "error_code": "VALIDATION_ERROR",
+    "detail": "Invalid request payload",
+    "validation": [
+      {
+        "location": "body.unknown_field",
+        "location_parts": ["body", "unknown_field"],
+        "position": null,
+        "message": "Extra inputs are not permitted",
+        "type": "extra_forbidden",
+        "expected": null,
+        "context": {}
+      }
+    ]
+  },
+  "method": "POST",
+  "path": "/api/v1/tenant/assistant/chat",
+  "timestamp": "2026-12-03T12:50:00.123456Z"
+}
+```
+
+
+===============================================================================
+4. COMPLETE ENDPOINT REFERENCE
+===============================================================================
+All endpoints require header:
+  Authorization: Bearer <access_token>
+
+All endpoints enforce:
+  RBAC `ai_assistant` >= `read` (returns 403 `AUTH_PERMISSION_DENIED` otherwise).
+
+-------------------------------------------------------------------------------
+4.1 GET /tenant/assistant/quota
+-------------------------------------------------------------------------------
+Purpose:
+  Fetch the authenticated user's and tenant's current daily usage, configured
+  limits, cooldown status, and "Limit Light" status (`green` | `amber` | `red`).
+  Call when opening the chat drawer/widget (or via React Query with ~30-60s
+  staleTime) to display the Limit Light badge and remaining quota.
+
+Query Parameters: None
+Request Body    : None
+
+Success Response (HTTP 200):
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Assistant quota retrieved successfully",
+  "data": {
+    "enabled": true,
+    "limit_light": "green",
+    "user_daily_messages_used": 4,
+    "user_daily_messages_limit": 30,
+    "user_daily_messages_remaining": 26,
+    "tenant_daily_messages_used": 12,
+    "tenant_daily_messages_limit": 200,
+    "tenant_daily_messages_remaining": 188,
+    "user_daily_tokens_used": 38400,
+    "user_daily_tokens_limit": 150000,
+    "user_rpm_limit": 8,
+    "max_turns_per_session": 20,
+    "max_input_chars": 800,
+    "cooldown_seconds_remaining": 0
+  },
+  "error": null,
+  "method": "GET",
+  "path": "/api/v1/tenant/assistant/quota",
+  "timestamp": "2026-12-03T12:50:00Z"
+}
+```
+
+Limit Light Calculation Rules (Server-Side):
+  - `"red"`   : `!enabled` OR `cooldown_seconds_remaining > 0` OR any daily limit reached (`used >= limit`).
+  - `"amber"` : >= 75% of `user_daily_messages_limit`, `tenant_daily_messages_limit`, or `user_daily_tokens_limit` used.
+  - `"green"` : Below 75% on all daily limits, enabled, and no active cooldown.
+
+Possible Errors:
+  - 401 (`AUTH_REQUIRED`, `AUTH_TOKEN_EXPIRED`, `AUTH_SESSION_REVOKED`)
+  - 403 (`AUTH_PERMISSION_DENIED`)
+
+-------------------------------------------------------------------------------
+4.2 POST /tenant/assistant/chat
+-------------------------------------------------------------------------------
+Purpose:
+  Send a user question to the GreenLedger AI Assistant. Creates a new session
+  automatically if `session_id` is omitted/null, or appends to an existing
+  session owned by the same `(tenant_id, user_id)`.
+
+IMPORTANT: Override Axios timeout to >= 35000ms for this request.
+
+Request Body (`AssistantChatRequest`, `extra="forbid"`):
+```json
+{
+  "session_id": "550e8400-e29b-41d4-a716-446655440000",  // UUID | null (optional)
+  "message": "How do I amend an approved Scope 1 fuel activity?"  // string, trimmed, 2..800 chars
+}
+```
+Validation Rules on Request Body:
+  - Unknown fields are strictly rejected (`422 VALIDATION_ERROR`).
+  - `message` is trimmed automatically; Pydantic allows `1..4000`, then the
+    guardrail service enforces `2..max_input_chars` (`800` by default) and
+    gibberish/prompt-injection rules.
+
+Success Response (HTTP 200) — In-Scope Question:
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Assistant response generated successfully",
+  "data": {
+    "session_id": "550e8400-e29b-41d4-a716-446655440000",
+    "title": "How do I amend an approved Scope 1 fuel activity?",
+    "user_message_id": "11111111-2222-3333-4444-555555555555",
+    "assistant_message_id": "66666666-7777-8888-9999-000000000000",
+    "answer": "Approved Scope 1 fuel activities are immutable and cannot be edited in place.\n\nTo correct an approved entry:\n1. Open the activity under **Activities -> Fuel**.\n2. Click **Amend** (API: `POST /api/v1/tenant/activity/fuel/{activity_id}/amend`) referencing `amended_from_id`.\n3. The original entry stays preserved for audit compliance while the new amended record carries the updated values.",
+    "in_scope": true,
+    "rejection_reason": null,
+    "turns_used": 1,
+    "turns_remaining": 19,
+    "prompt_tokens": 9120,
+    "output_tokens": 88,
+    "quota": {
+      "enabled": true,
+      "limit_light": "green",
+      "user_daily_messages_used": 5,
+      "user_daily_messages_limit": 30,
+      "user_daily_messages_remaining": 25,
+      "tenant_daily_messages_used": 13,
+      "tenant_daily_messages_limit": 200,
+      "tenant_daily_messages_remaining": 187,
+      "user_daily_tokens_used": 47608,
+      "user_daily_tokens_limit": 150000,
+      "user_rpm_limit": 8,
+      "max_turns_per_session": 20,
+      "max_input_chars": 800,
+      "cooldown_seconds_remaining": 0
+    }
+  },
+  "error": null,
+  "method": "POST",
+  "path": "/api/v1/tenant/assistant/chat",
+  "timestamp": "2026-12-03T12:50:02Z"
+}
+```
+
+Success Response (HTTP 200) — Off-Topic Refusal (`in_scope: false`):
+  Note: Off-topic messages classified by Gemini still return HTTP 200 with
+  `in_scope: false` and `rejection_reason` (e.g. `"off_topic"` or
+  `"policy_refusal"`). If this is the user's 3rd strike within 10 minutes,
+  `data.quota.limit_light` becomes `"red"` and `cooldown_seconds_remaining`
+  will be `600` (10 minutes).
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Assistant response generated successfully",
+  "data": {
+    "session_id": "550e8400-e29b-41d4-a716-446655440000",
+    "title": "How do I amend an approved Scope 1 fuel activity?",
+    "user_message_id": "...",
+    "assistant_message_id": "...",
+    "answer": "I can only help with questions about the GreenLedger ESG platform and its sustainability workflows.",
+    "in_scope": false,
+    "rejection_reason": "off_topic",
+    "turns_used": 2,
+    "turns_remaining": 18,
+    "prompt_tokens": 9100,
+    "output_tokens": 25,
+    "quota": { "...": "..." }
+  }
+}
+```
+
+Possible Errors on POST /chat:
+  - 400 (`ASSISTANT_EMPTY_INPUT`, `ASSISTANT_INPUT_TOO_LONG`, `ASSISTANT_GIBBERISH_REJECTED`, `ASSISTANT_POLICY_BLOCKED`, `ASSISTANT_SESSION_LIMIT_REACHED`)
+  - 401 (`AUTH_REQUIRED`, `AUTH_TOKEN_EXPIRED`, `AUTH_SESSION_REVOKED`)
+  - 403 (`AUTH_PERMISSION_DENIED`)
+  - 404 (`ASSISTANT_SESSION_NOT_FOUND`)
+  - 422 (`VALIDATION_ERROR`)
+  - 429 (`ASSISTANT_RATE_LIMIT_EXCEEDED`, `ASSISTANT_DAILY_QUOTA_EXCEEDED`)
+  - 503 (`ASSISTANT_DISABLED`, `ASSISTANT_PROVIDER_UNAVAILABLE`)
+
+-------------------------------------------------------------------------------
+4.3 GET /tenant/assistant/sessions
+-------------------------------------------------------------------------------
+Purpose:
+  Paginated list of the current user's non-deleted chat sessions, ordered by
+  most recently active (`last_message_at DESC NULLS LAST, created_at DESC`).
+
+Query Parameters:
+  - `page`      : integer, default `1`, min `1`
+  - `page_size` : integer, default `20`, min `1`, max `100`
+
+Success Response (HTTP 200):
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Assistant sessions retrieved successfully",
+  "data": {
+    "items": [
+      {
+        "id": "550e8400-e29b-41d4-a716-446655440000",
+        "title": "How do I amend an approved Scope 1 fuel activity?",
+        "user_turn_count": 2,
+        "max_turns": 20,
+        "turns_remaining": 18,
+        "total_prompt_tokens": 18220,
+        "total_output_tokens": 113,
+        "is_closed": false,
+        "last_message_at": "2026-12-03T12:51:10Z",
+        "created_at": "2026-12-03T12:50:00Z"
+      }
+    ],
+    "pagination": {
+      "total": 1,
+      "page": 1,
+      "page_size": 20,
+      "total_pages": 1
+    }
+  },
+  "error": null,
+  "method": "GET",
+  "path": "/api/v1/tenant/assistant/sessions",
+  "timestamp": "2026-12-03T12:52:00Z"
+}
+```
+
+-------------------------------------------------------------------------------
+4.4 GET /tenant/assistant/sessions/{session_id}
+-------------------------------------------------------------------------------
+Purpose:
+  Retrieve a single chat session owned by the current user along with all of
+  its messages in chronological order (`created_at ASC`).
+
+Path Parameter:
+  - `session_id`: UUID
+
+Success Response (HTTP 200):
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Assistant session retrieved successfully",
+  "data": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "title": "How do I amend an approved Scope 1 fuel activity?",
+    "user_turn_count": 1,
+    "max_turns": 20,
+    "turns_remaining": 19,
+    "total_prompt_tokens": 9120,
+    "total_output_tokens": 88,
+    "is_closed": false,
+    "last_message_at": "2026-12-03T12:50:02Z",
+    "created_at": "2026-12-03T12:50:00Z",
+    "messages": [
+      {
+        "id": "11111111-2222-3333-4444-555555555555",
+        "role": "user",
+        "content": "How do I amend an approved Scope 1 fuel activity?",
+        "is_in_scope": true,
+        "rejection_reason": null,
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "created_at": "2026-12-03T12:50:01Z"
+      },
+      {
+        "id": "66666666-7777-8888-9999-000000000000",
+        "role": "assistant",
+        "content": "Approved Scope 1 fuel activities are immutable...",
+        "is_in_scope": true,
+        "rejection_reason": null,
+        "prompt_tokens": 9120,
+        "output_tokens": 88,
+        "created_at": "2026-12-03T12:50:02Z"
+      }
+    ]
+  },
+  "error": null,
+  "method": "GET",
+  "path": "/api/v1/tenant/assistant/sessions/550e8400-e29b-41d4-a716-446655440000",
+  "timestamp": "2026-12-03T12:52:00Z"
+}
+```
+
+Possible Errors:
+  - 401, 403
+  - 404 (`ASSISTANT_SESSION_NOT_FOUND` — also returned if session belongs to another user or tenant)
+  - 422 (`VALIDATION_ERROR` if `session_id` is not a valid UUID)
+
+-------------------------------------------------------------------------------
+4.5 DELETE /tenant/assistant/sessions/{session_id}
+-------------------------------------------------------------------------------
+Purpose:
+  Soft-delete and close a chat session owned by the current user. Writes an
+  audit trail entry (`ai_assistant_session_deleted`).
+
+Path Parameter:
+  - `session_id`: UUID
+
+Success Response (HTTP 200):
+```json
+{
+  "success": true,
+  "status_code": 200,
+  "message": "Assistant session deleted successfully",
+  "data": null,
+  "error": null,
+  "method": "DELETE",
+  "path": "/api/v1/tenant/assistant/sessions/550e8400-e29b-41d4-a716-446655440000",
+  "timestamp": "2026-12-03T12:55:00Z"
+}
+```
+
+Possible Errors:
+  - 401, 403
+  - 404 (`ASSISTANT_SESSION_NOT_FOUND`)
+  - 422 (`VALIDATION_ERROR`)
+
+
+===============================================================================
+5. TYPESCRIPT TYPES & ENUMS (COPY-READY FOR `lib/assistant/types.ts`)
+===============================================================================
+```ts
+export type AssistantMessageRole = "user" | "assistant";
+
+export type AssistantLimitLightStatus = "green" | "amber" | "red";
+
+export type AssistantRejectionReason =
+  | "off_topic"
+  | "policy_refusal"
+  | "prompt_injection"
+  | "gibberish"
+  | "length_exceeded"
+  | "empty_input"
+  | "strike_cooldown"
+  | string;
+
+export interface AssistantChatRequest {
+  session_id?: string | null;
+  message: string;
+}
+
+export interface AssistantQuotaResponse {
+  enabled: boolean;
+  limit_light: AssistantLimitLightStatus;
+  user_daily_messages_used: number;
+  user_daily_messages_limit: number;
+  user_daily_messages_remaining: number;
+  tenant_daily_messages_used: number;
+  tenant_daily_messages_limit: number;
+  tenant_daily_messages_remaining: number;
+  user_daily_tokens_used: number;
+  user_daily_tokens_limit: number;
+  user_rpm_limit: number;
+  max_turns_per_session: number;
+  max_input_chars: number;
+  cooldown_seconds_remaining: number;
+}
+
+export interface AssistantChatResponse {
+  session_id: string;
+  title: string;
+  user_message_id: string;
+  assistant_message_id: string;
+  answer: string;
+  in_scope: boolean;
+  rejection_reason: AssistantRejectionReason | null;
+  turns_used: number;
+  turns_remaining: number;
+  prompt_tokens: number;
+  output_tokens: number;
+  quota: AssistantQuotaResponse;
+}
+
+export interface AssistantMessageResponse {
+  id: string;
+  role: AssistantMessageRole;
+  content: string;
+  is_in_scope: boolean;
+  rejection_reason: AssistantRejectionReason | null;
+  prompt_tokens: number;
+  output_tokens: number;
+  created_at: string;
+}
+
+export interface AssistantSessionSummaryResponse {
+  id: string;
+  title: string;
+  user_turn_count: number;
+  max_turns: number;
+  turns_remaining: number;
+  total_prompt_tokens: number;
+  total_output_tokens: number;
+  is_closed: boolean;
+  last_message_at: string | null;
+  created_at: string;
+}
+
+export interface AssistantSessionDetailResponse
+  extends AssistantSessionSummaryResponse {
+  messages: AssistantMessageResponse[];
+}
+
+export interface AssistantSessionListResponse {
+  items: AssistantSessionSummaryResponse[];
+  pagination: {
+    total: number;
+    page: number;
+    page_size: number;
+    total_pages: number;
+  };
+}
+```
+
+
+===============================================================================
+6. COMPLETE ERROR CATALOG (ALL POSSIBLE ERRORS & RECOMMENDED UI HANDLING)
+===============================================================================
++------+----------------------------------+------------------------------------------------------+
+| HTTP | error.error_code                 | Meaning & Recommended Frontend UI Handling           |
++------+----------------------------------+------------------------------------------------------+
+| 400  | ASSISTANT_EMPTY_INPUT            | Message < 2 chars after trimming. Disable Send when  |
+|      |                                  | trimmed length < 2; show inline hint if triggered.   |
++------+----------------------------------+------------------------------------------------------+
+| 400  | ASSISTANT_INPUT_TOO_LONG         | Message exceeds `max_input_chars` (default 800).     |
+|      |                                  | Show live character counter (`len / 800`) and cap    |
+|      |                                  | input before submit.                                 |
++------+----------------------------------+------------------------------------------------------+
+| 400  | ASSISTANT_GIBBERISH_REJECTED     | Pure symbols, digits-only, repeated characters, or   |
+|      |                                  | keyboard mash. Display `error.detail` inline in chat |
+|      |                                  | as a gentle validation notice (no tokens spent).     |
++------+----------------------------------+------------------------------------------------------+
+| 400  | ASSISTANT_POLICY_BLOCKED         | Prompt-injection or system-prompt extraction attempt.|
+|      |                                  | Display `error.detail` warning; note this counts     |
+|      |                                  | toward strike cooldown. Refresh quota if needed.     |
++------+----------------------------------+------------------------------------------------------+
+| 400  | ASSISTANT_SESSION_LIMIT_REACHED  | Session reached `max_turns_per_session` (20 turns)   |
+|      |                                  | or `is_closed === true`. Disable input in this       |
+|      |                                  | session and show prominent "Start New Chat" CTA.     |
++------+----------------------------------+------------------------------------------------------+
+| 401  | AUTH_REQUIRED /                  | Missing/expired/revoked Bearer JWT. Existing         |
+|      | AUTH_TOKEN_EXPIRED /             | `privateApi` interceptor clears token & redirects    |
+|      | AUTH_SESSION_REVOKED             | to `/login`.                                         |
++------+----------------------------------+------------------------------------------------------+
+| 403  | AUTH_PERMISSION_DENIED           | User lacks `ai_assistant` permission (non-admin      |
+|      |                                  | without override). Hide FAB/page unless granted;     |
+|      |                                  | interceptor triggers `app:access-denied`.            |
++------+----------------------------------+------------------------------------------------------+
+| 404  | ASSISTANT_SESSION_NOT_FOUND      | Invalid/deleted/other-user `session_id`. Clear local |
+|      |                                  | active `sessionId`, show notice, and allow starting  |
+|      |                                  | a fresh session.                                     |
++------+----------------------------------+------------------------------------------------------+
+| 422  | VALIDATION_ERROR                 | Invalid JSON, invalid UUID, or unknown field         |
+|      |                                  | (`extra="forbid"`). Inspect `error.validation`.      |
++------+----------------------------------+------------------------------------------------------+
+| 429  | ASSISTANT_RATE_LIMIT_EXCEEDED    | Triggered by:                                        |
+|      |                                  |  - Concurrent request while previous is in flight    |
+|      |                                  |  - Sending faster than 2s cooldown                   |
+|      |                                  |  - User RPM (8/min), Tenant RPM (25/min), Global RPM |
+|      |                                  |  - Off-topic strike cooldown (3 strikes -> 10 min)   |
+|      |                                  |  - Upstream Gemini 429                               |
+|      |                                  | Show countdown/retry message from `error.detail`     |
+|      |                                  | and re-fetch `GET /tenant/assistant/quota`.          |
++------+----------------------------------+------------------------------------------------------+
+| 429  | ASSISTANT_DAILY_QUOTA_EXCEEDED   | User (30 msgs or 150k tokens/day) or Tenant (200     |
+|      |                                  | msgs or 1M tokens/day) daily cap reached. Disable    |
+|      |                                  | composer, set Limit Light to RED, show reset notice. |
++------+----------------------------------+------------------------------------------------------+
+| 503  | ASSISTANT_DISABLED               | `GEMINI_API_KEY` not set or `assistant_enabled=false`|
+|      |                                  | on server. Show "AI Assistant is not configured"     |
+|      |                                  | state in drawer and disable input.                   |
++------+----------------------------------+------------------------------------------------------+
+| 503  | ASSISTANT_PROVIDER_UNAVAILABLE   | Gemini timeout (>30s) or transient upstream failure. |
+|      |                                  | Show non-destructive retry banner with user's draft  |
+|      |                                  | preserved in the input box.                          |
++------+----------------------------------+------------------------------------------------------+
+
+
+===============================================================================
+7. UI / UX IMPLEMENTATION SPEC ("LIMIT LIGHT", MEMORY & GUARDRAILS)
+===============================================================================
+1. Limit Light Badge (Header of Chat Drawer / Modal):
+   - Source from `quota.limit_light` (`GET /quota` on open, and updated directly
+     from `response.quota` on every `POST /chat`!).
+   - Visual mapping:
+     * `"green"` -> Emerald dot (`#10b981`) + tooltip `"Ready — X/30 daily questions left"`
+     * `"amber"` -> Amber dot (`#f59e0b`) + `"Nearing daily limit — X/30 left"`
+     * `"red"`   -> Red dot (`#ef4444`):
+       - If `!quota.enabled`: `"Assistant unavailable"`
+       - If `quota.cooldown_seconds_remaining > 0`: `"Paused for Xs due to off-topic/rate limit"` (run 1s client countdown, then refetch `/quota`)
+       - Else: `"Daily quota reached"` (disable send button).
+
+2. Session Turn Counter & "New Chat" Flow:
+   - Display `turns_used / max_turns_per_session` (e.g. `4 / 20 messages`) in the
+     drawer subheader.
+   - When `turns_remaining === 0` or `is_closed === true`, disable the input in
+     that session and render a `"Start New Conversation"` button that resets
+     `activeSessionId = null`.
+
+3. Composer Guardrails (Client-Side Mirror for Smooth UX):
+   - Disable Send while a request is pending (prevents hitting the server's
+     per-user concurrent in-flight lock `429`).
+   - Show live character count `message.trim().length / quota.max_input_chars`
+     (default `800`). Block send if `< 2` or `> max_input_chars`.
+   - Preserve user's input text if `POST /chat` returns `429` or `503` so they
+     don't have to retype their question.
+
+4. Suggested Starter Prompts (Shown in Empty New Chat):
+   - "What does GreenLedger ESG do?"
+   - "How do I log Scope 1 fuel or custom fuel lab data?"
+   - "Explain Scope 2 captive power and double-counting rules."
+   - "How do I amend an approved activity?"
+   - "What are the LWG medal thresholds and critical sections?"
+   - "How does Climate Risk physical & transition scoring work?"
+
+5. Off-Topic Visual Distinction:
+   - When an assistant message has `is_in_scope === false`, style the bubble
+     subtly (neutral/amber border) and optionally show a small tag like
+     `"Outside GreenLedger Scope"` so users understand why it was refused and
+     avoid triggering the 3-strike cooldown.
+
+6. Markdown Rendering Safety:
+   - Assistant answers may contain clean Markdown (bullet lists, bold labels,
+     inline code paths like `/activities/fuel`). Render with a safe Markdown
+     renderer (NO `dangerouslySetInnerHTML` on unsanitized HTML).
+
+
+===============================================================================
+8. FRONTEND IMPLEMENTATION CHECKLIST (EXACT FILES TO CREATE / UPDATE)
+===============================================================================
+1. `lib/rbac/types.ts` & `lib/rbac/constants.ts`:
+   - Add `"ai_assistant"` to `FeatureKey`, `UINavigationManifest`, and
+     `ROLE_DEFAULT_PERMISSIONS` (`admin` for Owner/Admin, `none` for others).
+2. `components/teamMembers/ManagePermissionsDrawer.tsx` (and `FEATURE_CATEGORIES`):
+   - Add `"ai_assistant"` toggle so Tenant Owners/Admins can enable/disable the
+     AI Assistant for any team member.
+3. `lib/assistant/types.ts`:
+   - Add all TypeScript interfaces from Section 5.
+4. `lib/assistant/api.ts`:
+   - Implement `getAssistantQuota()`, `sendAssistantMessage()` (with `timeout: 35000`),
+     `listAssistantSessions(page, pageSize)`, `getAssistantSession(sessionId)`,
+     `deleteAssistantSession(sessionId)` using `privateApi` + `unwrapApiResponse`.
+5. `lib/assistant/hooks.ts`:
+   - React Query hooks: `useAssistantQuota()`, `useAssistantSessions()`,
+     `useAssistantSession(id)`, `useSendAssistantMessage()`, `useDeleteAssistantSession()`.
+   - Remember to update cached `["assistant", "quota"]` immediately from
+     `chatResponse.quota` on mutation success, and invalidate on `429`.
+6. `components/assistant/` (and wire into `components/dashboard/AiAssistantFAB.tsx`
+   or `TenantShell.tsx`):
+   - Gate visibility with `usePermission("ai_assistant", "read")`.
+   - Build slide-over Chat Drawer / Modal with:
+     * Session sidebar/switcher + Delete + New Chat
+     * Limit Light indicator (`green` / `amber` / `red`) + cooldown countdown
+     * Session turn progress (`turns_used / max_turns`)
+     * Safe Markdown message list + starter prompt chips
+     * Character-limited composer (`max_input_chars`) + inline error banner.
+===============================================================================

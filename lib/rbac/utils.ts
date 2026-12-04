@@ -92,6 +92,7 @@ export function buildUINavigationManifest(
             facilities: true,
             reporting_periods: true,
             analytics: true,
+            ai_assistant: true,
             team_members: true,
             audit_trails: true,
         };
@@ -133,6 +134,7 @@ export function buildUINavigationManifest(
         facilities: canSee("facilities"),
         reporting_periods: canSee("reporting_periods"),
         analytics: canSee("analytics"),
+        ai_assistant: canSee("ai_assistant"),
         team_members: canSee("team_members"),
         audit_trails: canSee("audit_trails"),
     };

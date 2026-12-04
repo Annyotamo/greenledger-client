@@ -7,6 +7,7 @@ import type { DashboardTab } from "@/lib/dashboard/types";
 import { cn } from "@/lib/utils/cn";
 import { useSidebarStore } from "@/stores/sidebar-store";
 import { getAuthToken } from "@/lib/auth/token";
+import { GatedAiAssistantDrawer } from "@/components/assistant/AiAssistantDrawer";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 
@@ -96,6 +97,8 @@ export function TenantShell({ children }: TenantShellProps) {
                     {children}
                 </motion.div>
             </main>
+
+            <GatedAiAssistantDrawer />
         </div>
     );
 }

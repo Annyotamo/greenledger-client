@@ -18,6 +18,7 @@ export const MODULE_OPTIONS = [
     { value: "auth", label: "Authentication & Security" },
     { value: "tenant_config", label: "Tenant Configuration" },
     { value: "facility_management", label: "Facility Management" },
+    { value: "ai_assistant", label: "AI Assistant" },
 ];
 
 export const CATEGORY_OPTIONS = [
@@ -61,6 +62,7 @@ export const MODULE_LABEL_MAP: Record<string, { label: string; icon: string; col
     auth: { label: "Authentication", icon: "key", color: "bg-purple-50 text-purple-700 border-purple-200" },
     tenant_config: { label: "Tenant Config", icon: "settings", color: "bg-slate-50 text-slate-700 border-slate-200" },
     facility_management: { label: "Facility", icon: "domain", color: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+    ai_assistant: { label: "AI Assistant", icon: "smart_toy", color: "bg-teal-50 text-teal-700 border-teal-200" },
 };
 
 export const CATEGORY_LABEL_MAP: Record<string, string> = {

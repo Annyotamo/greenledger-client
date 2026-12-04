@@ -281,7 +281,6 @@ my-app/
 │   │   └── user/                       # User profile & preferences
 │   │       └── page.tsx
 │   ├── api/media/                      # Next.js media optimization stream routes
-│   │   ├── landing-intro/route.ts
 │   │   └── logo-animation/route.ts
 │   ├── insights/                       # Public insights CMS
 │   │   └── [slug]/page.tsx

@@ -106,7 +106,7 @@ function CredentialsStep({
                     Secure Sign-in
                 </p>
                 <h2 className="mt-4 text-2xl font-bold tracking-tight text-emerald-950 font-display">Welcome back</h2>
-                <p className="mt-1.5 text-sm text-slate-600 font-sans">Enter your credentials to access your GreenLedger account.</p>
+                <p className="mt-1.5 text-sm text-slate-600 font-sans">Enter your credentials to access your GreenLedger™ account.</p>
             </header>
 
             <form className="grid gap-5" onSubmit={handleSubmit} aria-labelledby={`${formId}-title`}>

@@ -1052,7 +1052,7 @@ export function FuelActivityDetailView({ activity }: { activity: FuelActivity })
                     <span>Entered By: {activity.enteredBy || "System User"}</span>
                 </div>
                 <div>
-                    <span className="font-semibold text-primary">GreenLedger ESG Engine v1.0 (Audit-Proof)</span>
+                    <span className="font-semibold text-primary">GreenLedger™ ESG Engine v1.0 (Audit-Proof)</span>
                 </div>
             </div>
 

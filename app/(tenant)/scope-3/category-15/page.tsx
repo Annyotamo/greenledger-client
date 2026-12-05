@@ -3,7 +3,7 @@ import { Category15View } from "@/components/scope3/category15/Category15View";
 import { ProtectedRoute } from "@/components/rbac/ProtectedRoute";
 
 export const metadata: Metadata = {
-    title: "Scope 3 Cat 15: Investments | GreenLedger ESG",
+    title: "Scope 3 Cat 15: Investments | GreenLedger™ ESG",
     description: "PCAF Standard Scope 3 Category 15 accounting for Investments and Financed Emissions.",
 };
 

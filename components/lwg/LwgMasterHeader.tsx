@@ -133,7 +133,7 @@ export function LwgMasterHeader({ activeTab }: LwgMasterHeaderProps) {
                                 {/* Line 1: Tannery Name & Location Pin */}
                                 <div className="flex flex-wrap items-center gap-3">
                                     <h1 className="font-display text-xl sm:text-2xl lg:text-3xl font-bold text-white tracking-tight drop-shadow-sm">
-                                        {profile?.tanneryName || "GreenLedger Leather Facility"}
+                                        {profile?.tanneryName || "GreenLedger™ Leather Facility"}
                                     </h1>
                                     {profile?.city && profile?.state && (
                                         <span className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/10 px-2.5 py-1 font-sans text-xs font-medium text-slate-200 backdrop-blur-md shadow-2xs">

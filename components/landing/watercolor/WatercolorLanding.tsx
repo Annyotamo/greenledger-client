@@ -346,6 +346,7 @@ export default function WatercolorLanding() {
                             {c}
                         </span>
                     ))}
+                    <sup className="ld-tm">™</sup>
                 </div>
                 <p className="ld-std" aria-hidden="true">
                     GHG Protocol · EU CBAM · SEBI BRSR
@@ -384,7 +385,7 @@ export default function WatercolorLanding() {
                         </h1>
                         <p className="sub">Bridging the gap between raw plant operations and enterprise-grade compliance.</p>
                         <p className="lead">
-                            GreenLedger is not an abstract corporate reporting tool; it is an engine engineered specifically for the factory floor. Instead of asking your plant
+                            GreenLedger™ is not an abstract corporate reporting tool; it is an engine engineered specifically for the factory floor. Instead of asking your plant
                             teams to change how they work, the platform automatically organizes your existing fuel receipts, power bills, weighbridge slips, and laboratory test
                             reports into a verified, audit-ready data stream.
                         </p>
@@ -457,10 +458,10 @@ export default function WatercolorLanding() {
                         <div className="head" style={{ margin: 0 }}>
                             <div className="mono">Transformation engine / operational impact</div>
                             <h2>
-                                Before GreenLedger <em>→</em> After GreenLedger
+                                Before GreenLedger™ <em>→</em> After GreenLedger™
                             </h2>
                             <p>
-                                See how replacing manual spreadsheet workflows with GreenLedger&apos;s financial-grade data engine turns regulatory ESG overhead into direct economic
+                                See how replacing manual spreadsheet workflows with GreenLedger™&apos;s financial-grade data engine turns regulatory ESG overhead into direct economic
                                 returns for heavy industrial manufacturers.
                             </p>
                         </div>
@@ -489,7 +490,7 @@ export default function WatercolorLanding() {
                         </div>
                         <div className="inds-side">
                             <p>
-                                GreenLedger streamlines emissions tracking and carbon accounting for key industrial sectors, ensuring defensible audit trails from operations to
+                                GreenLedger™ streamlines emissions tracking and carbon accounting for key industrial sectors, ensuring defensible audit trails from operations to
                                 disclosures.
                             </p>
                         </div>
@@ -547,7 +548,7 @@ export default function WatercolorLanding() {
                 <div className="sx-bg" aria-hidden="true"></div>
                 <div className="wrap">
                     <div className="gi-mast reveal">
-                        <h2 id="giTitle">GreenLedger Insights</h2>
+                        <h2 id="giTitle">GreenLedger™ Insights</h2>
                         <div className="deck">
                             <b>Latest perspective from our research team</b>
                             <p>In-depth analysis, sector-specific reports, and expert guidance on ESG reporting, regulatory carbon accounting, and data governance.</p>
@@ -584,7 +585,7 @@ export default function WatercolorLanding() {
                             </p>
                             <div className="gi-foot">
                                 <span>
-                                    By <b>GreenLedger Research Team</b>
+                                    By <b>GreenLedger™ Research Team</b>
                                 </span>
                                 <Link className="btn" href={INSIGHT_HREF}>
                                     Read full article
@@ -600,7 +601,7 @@ export default function WatercolorLanding() {
                 <div className="sx-bg" aria-hidden="true"></div>
                 <div className="wrap" style={{ position: "relative", zIndex: 2 }}>
                     <div className="head center reveal">
-                        <div className="mono">GreenLedger Team</div>
+                        <div className="mono">GreenLedger™ Team</div>
                         <h2>
                             Led by Sustainability &amp; Technology <em>Visionaries</em>
                         </h2>
@@ -620,7 +621,7 @@ export default function WatercolorLanding() {
                     <div className="head center reveal">
                         <div className="mono">✦ Audit-Ready Platform Editions</div>
                         <h2>
-                            Scale GreenLedger to Your <em>Operations</em>
+                            Scale GreenLedger™ to Your <em>Operations</em>
                         </h2>
                         <p>
                             Explore our capability editions designed for every stage of your greenhouse gas accounting and sustainability journey. Find the perfect fit for your

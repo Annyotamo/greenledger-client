@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import bgImage from "@/assets/GreenLedger_Background.jpg";
 
 const TERMINAL_LOGS = [
-    "[SYSTEM] Initiating secure handshake with GreenLedger node...",
+    "[SYSTEM] Initiating secure handshake with GreenLedger™ node...",
     "[HTTP] GET /api/v1/tenant/profile - 200 OK",
     "[DATA] Retrieved company_name: \"{companyName}\"",
     "[DATA] Active tenant_code: \"{tenantCode}\"",
@@ -140,7 +140,7 @@ export default function InitializingPage() {
 
         const logs = TERMINAL_LOGS.map(line =>
             line
-                .replace("{companyName}", tenant.companyName || "GreenLedger")
+                .replace("{companyName}", tenant.companyName || "GreenLedger™")
                 .replace("{tenantCode}", tenant.tenantCode || "GREE7257")
                 .replace("{maxFacilities}", String(tenant.maxFacilities || 2))
         );
@@ -218,7 +218,7 @@ export default function InitializingPage() {
                                 </span>
                             </div>
                             <p className="text-[11px] font-mono text-emerald-400/50 tracking-widest uppercase">
-                                Initializing GreenLedger Node
+                                Initializing GreenLedger™ Node
                             </p>
                         </div>
                     </div>
@@ -271,7 +271,7 @@ export default function InitializingPage() {
                             {/* Tenant Info */}
                             <div className="space-y-0.5 pb-0.5">
                                 <h1 className="text-2xl font-extrabold text-on-surface tracking-tight leading-none mb-1">
-                                    {tenant?.companyName || "GreenLedger"}
+                                    {tenant?.companyName || "GreenLedger™"}
                                 </h1>
                                 <div className="flex items-center justify-center gap-1.5 text-xs text-on-surface-variant font-semibold">
                                     <span className="font-bold text-primary tracking-wide">{tenant?.tenantCode}</span>

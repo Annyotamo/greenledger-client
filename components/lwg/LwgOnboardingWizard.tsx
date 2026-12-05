@@ -177,7 +177,7 @@ export function LwgOnboardingWizard() {
                                     placeholder={isLoadingFacilities ? "Loading facilities..." : "Select registered facility..."}
                                 />
                                 <p className="font-sans text-[11px] text-on-surface-variant/70">
-                                    Link your leather certification audit workspace to a registered site in GreenLedger.
+                                    Link your leather certification audit workspace to a registered site in GreenLedger™.
                                 </p>
                             </div>
 

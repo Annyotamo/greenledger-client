@@ -50,7 +50,7 @@ export function TopBar({ activeTab, onTabChange }: TopBarProps) {
                     </div>
                 ) : (
                     <div className="flex items-center gap-2 font-sans text-xs font-medium text-primary">
-                        <span className="text-secondary font-semibold uppercase tracking-wider text-[11px]">GreenLedger ESG</span>
+                        <span className="text-secondary font-semibold uppercase tracking-wider text-[11px]">GreenLedger™ ESG</span>
                         <span className="text-on-surface-variant/60">/</span>
                         <span className="capitalize text-on-surface font-semibold">{(riskId ? "/risk-assessment" : pathname)?.replace(/^\//, "").replace(/-/g, " ") || "Dashboard"}</span>
                         {risk && (

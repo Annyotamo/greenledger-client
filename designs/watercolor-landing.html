@@ -96,6 +96,8 @@ body.ld-on>*:not(#loader){visibility:hidden}
 #loader.full .ld-mark{animation:ldBreath 1.2s cubic-bezier(.22,1,.36,1) .8s both}
 #loader .ld-word{top:calc(var(--cy) + var(--mk)*.67 + 18px);display:flex;font:400 clamp(30px,3.4vw,40px)/1 Fraunces,serif;letter-spacing:-.025em;overflow:hidden;padding-bottom:.12em}
 #loader .ld-word span{display:inline-block;transform:translateY(110%)}
+#loader .ld-word .ld-tm{font-size:.34em;line-height:1;align-self:flex-start;margin:.2em 0 0 .08em;color:var(--ink-soft);opacity:0}
+#loader.go .ld-word .ld-tm{animation:ldFade .8s cubic-bezier(.22,1,.36,1) 1.6s both}
 #loader.go .ld-word span{animation:ldRise 1.1s cubic-bezier(.22,1,.36,1) both;animation-delay:calc(.9s + var(--i)*50ms)}
 #loader .ld-std{top:calc(var(--cy) + var(--mk)*.67 + 72px);white-space:nowrap;font:400 12px/16px "JetBrains Mono",monospace;letter-spacing:.04em;color:var(--ink-soft);opacity:0}
 #loader.go .ld-std{animation:ldFade 1s cubic-bezier(.22,1,.36,1) 1.6s both}
@@ -118,7 +120,7 @@ body.ld-on>*:not(#loader){visibility:hidden}
 #loader.out .ld-std{animation:ldOut .3s cubic-bezier(.22,1,.36,1) forwards}
 @keyframes ldOut{from{opacity:1}to{opacity:0;transform:translateY(-8px)}}
 @media (max-width:560px){#loader .ld-std{font-size:11px}}
-@media (prefers-reduced-motion:reduce){#loader,#loader *{animation:none!important;transition:opacity .3s!important}#loader .gl-globe{-webkit-mask-image:none;mask-image:none}#loader .ld-word span{transform:none}#loader .ld-std{opacity:1}#loader.out{opacity:0}}
+@media (prefers-reduced-motion:reduce){#loader,#loader *{animation:none!important;transition:opacity .3s!important}#loader .gl-globe{-webkit-mask-image:none;mask-image:none}#loader .ld-word span{transform:none}#loader .ld-std,#loader .ld-word .ld-tm{opacity:1}#loader.out{opacity:0}}
 .spin .ring{width:52px;height:52px;border-radius:50%;border:4px solid var(--sage);border-top-color:transparent;animation:rot 1s linear infinite;filter:url(#watercolor-sm)}
 @keyframes rot{to{transform:rotate(360deg)}}
 
@@ -135,6 +137,8 @@ nav.top.scrolled{top:12px;width:min(920px,calc(100% - 24px))}
 nav.top.scrolled .glass{height:46px;background:rgba(251,248,241,.78)}
 .logo{padding:0 18px 0 12px;gap:8px;font-family:Fraunces,serif;font-size:1.1rem;text-decoration:none;color:var(--ink)}
 .logo img{width:28px;height:28px;object-fit:contain;flex-shrink:0}
+/* the trademark beside the brand name: small and raised, so it does not compete with the name */
+.tm{font-size:.5em;line-height:0;vertical-align:super;margin-left:.08em}
 .logo span{display:inline-block;max-width:140px;overflow:hidden;white-space:nowrap;transition:max-width .5s cubic-bezier(.22,1,.36,1),opacity .3s}
 nav.top.scrolled .logo{padding:0 9px}
 nav.top.scrolled .logo span{max-width:0;opacity:0}
@@ -1051,6 +1055,9 @@ footer.in .f-sheet{transform:none;opacity:1}
 .f-word span:nth-child(n+6){font-style:italic;font-weight:300;color:var(--moss);letter-spacing:-.02em}
 .f-word span{display:inline-block;transform:translateY(40%);opacity:0;transition:transform 1.2s cubic-bezier(.22,1,.36,1),opacity .9s cubic-bezier(.22,1,.36,1);transition-delay:calc(var(--i)*55ms + .35s)}
 footer.in .f-word span{transform:none;opacity:1}
+/* the trademark: a small superscript, fading in after the letters */
+.f-word .f-tm{font-size:.26em;line-height:1;align-self:flex-start;margin:.32em 0 0 .06em;font-style:normal;color:var(--ink-soft);opacity:0;transition:opacity .9s cubic-bezier(.22,1,.36,1) 1.1s}
+footer.in .f-word .f-tm{opacity:1}
 .f-fade{opacity:0;transform:translateY(24px);transition:opacity .8s cubic-bezier(.22,1,.36,1),transform .9s cubic-bezier(.22,1,.36,1);transition-delay:calc(var(--i)*80ms + .2s)}
 footer.in .f-fade{opacity:1;transform:none}
 .copy{position:relative;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:-56px;padding:0 48px;color:rgba(246,241,231,.86);font-size:13px;line-height:20px}
@@ -1058,7 +1065,7 @@ footer.in .f-fade{opacity:1;transform:none}
 footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radius:4px}
 @media (max-width:980px){.f-head,.f-body{grid-template-columns:1fr}.f-body{margin-top:48px;gap:40px}.f-nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 24px}.f-sheet{padding:32px 24px 220px;-webkit-mask:linear-gradient(180deg,#000 calc(100% - 380px),rgba(0,0,0,.9) calc(100% - 300px),rgba(0,0,0,.3) calc(100% - 160px),transparent calc(100% - 32px));mask:linear-gradient(180deg,#000 calc(100% - 380px),rgba(0,0,0,.9) calc(100% - 300px),rgba(0,0,0,.3) calc(100% - 160px),transparent calc(100% - 32px))}.f-word{margin-top:64px}.copy{padding:0 24px}}
 @media (max-width:640px){.f-right{grid-template-columns:1fr;gap:40px}.f-logos img{height:40px}}
-@media (prefers-reduced-motion:reduce){.f-sheet,.f-fade,.f-word span{transform:none;opacity:1;transition:none}}
+@media (prefers-reduced-motion:reduce){.f-sheet,.f-fade,.f-word span,.f-word .f-tm{transform:none;opacity:1;transition:none}}
 
 @media (max-width:980px){
   .links{display:none}
@@ -1127,7 +1134,7 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
       <img class="gl-leaf" src="../public/loader/leaf.png" alt="">
     </div>
   </div>
-  <div class="ld-word" aria-hidden="true"><span style="--i:0">G</span><span style="--i:1">r</span><span style="--i:2">e</span><span style="--i:3">e</span><span style="--i:4">n</span><span style="--i:5">L</span><span style="--i:6">e</span><span style="--i:7">d</span><span style="--i:8">g</span><span style="--i:9">e</span><span style="--i:10">r</span></div>
+  <div class="ld-word" aria-hidden="true"><span style="--i:0">G</span><span style="--i:1">r</span><span style="--i:2">e</span><span style="--i:3">e</span><span style="--i:4">n</span><span style="--i:5">L</span><span style="--i:6">e</span><span style="--i:7">d</span><span style="--i:8">g</span><span style="--i:9">e</span><span style="--i:10">r</span><sup class="ld-tm">™</sup></div>
   <p class="ld-std" aria-hidden="true">GHG Protocol · EU CBAM · SEBI BRSR</p>
   <div class="ld-num" aria-hidden="true"><b id="ldNum">0</b><small>%</small></div>
 </div>
@@ -1135,7 +1142,7 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
 
 <!-- ================= NAV ================= -->
 <nav class="top" aria-label="Main">
-  <a class="glass logo" href="#"><img src="../assets/GLLogo.png" alt=""><span>GreenLedger</span></a>
+  <a class="glass logo" href="#"><img src="../assets/GLLogo.png" alt=""><span>GreenLedger<sup class="tm">™</sup></span></a>
   <div class="glass links"><i class="ind" aria-hidden="true"></i><a href="#value">Platform</a><a href="#industries">Industries</a><div class="dd"><button class="dd-t" type="button" aria-expanded="false" aria-controls="ddSol" data-sec="#solutions">Solutions<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg></button><div class="dd-menu" id="ddSol"><a href="/cbam" style="--c:var(--indigo)"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span><b>CBAM</b><small>EU carbon border reporting</small></a><a href="/brsr-reporting" style="--c:var(--ochre)"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 13l2 2 4-4"/></svg></span><b>BRSR</b><small>SEBI sustainability disclosures</small></a><a href="/ghg-accounting" style="--c:var(--moss)"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z"/></svg></span><b>GHG Accounting</b><small>Scope 1, 2 and 3 inventory</small></a></div></div><a href="#insights">Insights</a><a href="#team">Team</a><a href="#pricing">Pricing</a></div>
   <div class="glass navbtns"><a class="login" href="#">Client login</a><a class="btn" href="#contact">Book demo</a></div>
 </nav>
@@ -1182,7 +1189,7 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
       <div class="mono">◦ GHG Protocol · EU CBAM · SEBI BRSR · IPCC 2006</div>
       <h1 style="margin-top:22px">The Industrial Carbon &amp; <span class="stroke"><em>Resource</em><svg viewBox="0 0 200 20" preserveAspectRatio="none"><path d="M4 12 C50 4,120 18,196 8" stroke="#d9a441" stroke-width="14" fill="none" stroke-linecap="round" opacity=".55" filter="url(#brush)"/></svg></span> Engine</h1>
       <p class="sub">Bridging the gap between raw plant operations and enterprise-grade compliance.</p>
-      <p class="lead">GreenLedger is not an abstract corporate reporting tool; it is an engine engineered specifically for the factory floor. Instead of asking your plant teams to change how they work, the platform automatically organizes your existing fuel receipts, power bills, weighbridge slips, and laboratory test reports into a verified, audit-ready data stream.</p>
+      <p class="lead">GreenLedger™ is not an abstract corporate reporting tool; it is an engine engineered specifically for the factory floor. Instead of asking your plant teams to change how they work, the platform automatically organizes your existing fuel receipts, power bills, weighbridge slips, and laboratory test reports into a verified, audit-ready data stream.</p>
       <div class="supported">
         <div class="sup-head"><span class="mono">Supported by</span><i></i></div>
         <div class="sup-row">
@@ -1227,8 +1234,8 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
     <div class="ba-top reveal">
       <div class="head" style="margin:0">
         <div class="mono">Transformation engine / operational impact</div>
-        <h2>Before GreenLedger <em>→</em> After GreenLedger</h2>
-        <p>See how replacing manual spreadsheet workflows with GreenLedger's financial-grade data engine turns regulatory ESG overhead into direct economic returns for heavy industrial manufacturers.</p>
+        <h2>Before GreenLedger™ <em>→</em> After GreenLedger™</h2>
+        <p>See how replacing manual spreadsheet workflows with GreenLedger™'s financial-grade data engine turns regulatory ESG overhead into direct economic returns for heavy industrial manufacturers.</p>
       </div>
     </div>
     <div class="cx" id="cx"></div>
@@ -1242,7 +1249,7 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
     <div class="inds-head reveal">
       <div><div class="mono">Industries We Serve</div><h2 style="margin-top:14px">Trusted by teams moving from compliance to <em>advantage</em></h2></div>
       <div class="inds-side">
-        <p>GreenLedger streamlines emissions tracking and carbon accounting for key industrial sectors, ensuring defensible audit trails from operations to disclosures.</p>
+        <p>GreenLedger™ streamlines emissions tracking and carbon accounting for key industrial sectors, ensuring defensible audit trails from operations to disclosures.</p>
       </div>
     </div>
     <div class="inds-bar reveal">
@@ -1305,7 +1312,7 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
   <div class="sx-bg" aria-hidden="true"></div>
   <div class="wrap">
     <div class="gi-mast reveal">
-      <h2 id="giTitle">GreenLedger Insights</h2>
+      <h2 id="giTitle">GreenLedger™ Insights</h2>
       <div class="deck">
         <b>Latest perspective from our research team</b>
         <p>In-depth analysis, sector-specific reports, and expert guidance on ESG reporting, regulatory carbon accounting, and data governance.</p>
@@ -1327,7 +1334,7 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
         <h3><a href="#">Why Reliable ESG Reporting Requires Systems, Not Prompts</a></h3>
         <p>As ESG reporting transitions to a regulated business function, organizations are discovering that generating words with AI is easy. Generating trusted numbers is the real challenge.</p>
         <div class="gi-foot">
-          <span>By <b>GreenLedger Research Team</b></span>
+          <span>By <b>GreenLedger™ Research Team</b></span>
           <a class="btn" href="#">Read full article
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
         </div>
@@ -1341,7 +1348,7 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
   <div class="sx-bg" aria-hidden="true"></div>
   <div class="wrap" style="position:relative;z-index:2">
     <div class="head center reveal">
-      <div class="mono">GreenLedger Team</div>
+      <div class="mono">GreenLedger™ Team</div>
       <h2>Led by Sustainability &amp; Technology <em>Visionaries</em></h2>
       <p>Meet the pioneers building the next generation of audit ready carbon accounting, regulatory compliance, and supply chain traceability systems.</p>
     </div>
@@ -1355,7 +1362,7 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
   <div class="wrap">
     <div class="head center reveal">
       <div class="mono">✦ Audit-Ready Platform Editions</div>
-      <h2>Scale GreenLedger to Your <em>Operations</em></h2>
+      <h2>Scale GreenLedger™ to Your <em>Operations</em></h2>
       <p>Explore our capability editions designed for every stage of your greenhouse gas accounting and sustainability journey. Find the perfect fit for your organizational complexity.</p>
     </div>
     <div class="plans reveal" id="plans"></div>
@@ -1390,7 +1397,7 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
   <div class="wrap">
     <div class="f-sheet">
       <div class="f-head">
-        <a class="f-brand f-fade" style="--i:0" href="#"><img src="../assets/GLLogo.png" alt="">GreenLedger</a>
+        <a class="f-brand f-fade" style="--i:0" href="#"><img src="../assets/GLLogo.png" alt=""><span>GreenLedger<sup class="tm">™</sup></span></a>
         <p class="f-lede f-fade" style="--i:1">ESG reporting, carbon accounting, and supply chain traceability on one platform designed for audit ready enterprises and consumer-trusted brands.</p>
       </div>
       <div class="f-body">
@@ -1406,9 +1413,9 @@ footer a:focus-visible{outline:2px solid #4b4f8f;outline-offset:3px;border-radiu
             <div class="f-logos"><a href="https://www.startupindia.gov.in/" target="_blank" rel="noopener"><img src="../assets/startupIndia.png" alt="Startup India"></a><a href="https://www.entrepreneurcafe.org/" target="_blank" rel="noopener"><img src="../assets/entrepreneurCafe.jpg" alt="Entrepreneur Cafe"></a><a href="https://www.rpsg.in" target="_blank" rel="noopener"><img src="../assets/rpsgLogo3.jpg" alt="RP-Sanjiv Goenka Group (IMI Kolkata)"></a><a href="https://imik.edu.in" target="_blank" rel="noopener"><img src="../assets/IMIKolkata.jpg" alt="IMI Kolkata"></a></div></div>
         </div>
       </div>
-      <p class="f-word" aria-hidden="true"><span style="--i:0">G</span><span style="--i:1">r</span><span style="--i:2">e</span><span style="--i:3">e</span><span style="--i:4">n</span><span style="--i:5">L</span><span style="--i:6">e</span><span style="--i:7">d</span><span style="--i:8">g</span><span style="--i:9">e</span><span style="--i:10">r</span></p>
+      <p class="f-word" aria-hidden="true"><span style="--i:0">G</span><span style="--i:1">r</span><span style="--i:2">e</span><span style="--i:3">e</span><span style="--i:4">n</span><span style="--i:5">L</span><span style="--i:6">e</span><span style="--i:7">d</span><span style="--i:8">g</span><span style="--i:9">e</span><span style="--i:10">r</span><sup class="f-tm">™</sup></p>
     </div>
-    <div class="copy"><span>© 2026 GreenLedger. All rights reserved.</span><a href="#">Back to top ↑</a></div>
+    <div class="copy"><span>© 2026 GreenLedger™. All rights reserved.</span><a href="#">Back to top ↑</a></div>
   </div>
 </footer>
 
@@ -1475,10 +1482,10 @@ const ICONS={
  gavel:'<path d="M20 14l14 14M28 8l14 14M18 26l14-14M24 22L10 36" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M8 50h28" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
  public:'<circle cx="30" cy="30" r="20" stroke="currentColor" stroke-width="2.5" fill="none"/><path d="M10 30h40M30 10c8 8 8 32 0 40M30 10c-8 8-8 32 0 40" stroke="currentColor" stroke-width="2" fill="none"/>'};
 const VP=[
- {t:'Accelerate ESG Reporting',b:'Report automation',i:'analytics',c:'var(--ochre)',l:"Think of ESG reporting like filing your company's 'green report card'. GreenLedger automatically collects activity data, performs emissions calculations using approved methodologies, and assembles disclosure-ready reports. What traditionally takes weeks of spreadsheets and manual verification can be completed in a fraction of the time with greater accuracy and consistency."},
+ {t:'Accelerate ESG Reporting',b:'Report automation',i:'analytics',c:'var(--ochre)',l:"Think of ESG reporting like filing your company's 'green report card'. GreenLedger™ automatically collects activity data, performs emissions calculations using approved methodologies, and assembles disclosure-ready reports. What traditionally takes weeks of spreadsheets and manual verification can be completed in a fraction of the time with greater accuracy and consistency."},
  {t:'Assurance-Ready by Design',b:'Audit confidence',i:'verified',c:'var(--sage)',l:'Every activity is backed by a complete audit trail. From data entry and document uploads to approvals and emissions calculations, every action is securely recorded with timestamps and user attribution. This creates transparent, verifiable records that simplify third-party assurance and significantly reduce audit preparation time.'},
  {t:'Regulatory-Ready Reporting',b:'Standards aligned',i:'gavel',c:'var(--sky)',l:'Generate reports that align with globally recognised ESG frameworks and Indian regulatory requirements without manually interpreting complex guidelines. Built-in reporting logic helps ensure disclosures remain accurate, consistent, and ready for evolving compliance expectations.'},
- {t:'Built for Indian Industry',b:'Local intelligence',i:'public',c:'var(--clay)',l:"Purpose-built for Indian businesses, GreenLedger incorporates India-specific emission factors, regulatory requirements, and industry workflows. Whether you're in manufacturing, infrastructure, logistics, or services, the platform adapts to local reporting practices instead of forcing generic global templates."}];
+ {t:'Built for Indian Industry',b:'Local intelligence',i:'public',c:'var(--clay)',l:"Purpose-built for Indian businesses, GreenLedger™ incorporates India-specific emission factors, regulatory requirements, and industry workflows. Whether you're in manufacturing, infrastructure, logistics, or services, the platform adapts to local reporting practices instead of forcing generic global templates."}];
 let vpI=0,vpT;
 const INK='#1f2a2a',SOFT='rgba(31,42,42,.3)',OCH='#a8761f',CLAY='#b5543b';
 const CARD='rgba(255,255,255,.72)',LINE='rgba(40,46,80,.13)',TXT='#1f2a2a',DIM='rgba(40,46,80,.62)',SAGE='#3f8a5e';
@@ -1831,9 +1838,9 @@ const DG=(()=>{
   const setSeg=(root,on)=>root.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.s==='1')===on));
   if(V==='grid'){
     host.className='og';
-    host.innerHTML=`<p class="og-hint">Each picture shows the problem turning into the GreenLedger result. Hover a picture to see the before state again.</p>`+PILLARS.map(p=>`<div class="og-ch"><header><h3>${esc(p.label)}</h3><p>${esc(p.d)}</p></header><div class="og-tiles">${BA.map((x,i)=>x.p!==p.id?'':`<article class="og-t ba-panel">
+    host.innerHTML=`<p class="og-hint">Each picture shows the problem turning into the GreenLedger™ result. Hover a picture to see the before state again.</p>`+PILLARS.map(p=>`<div class="og-ch"><header><h3>${esc(p.label)}</h3><p>${esc(p.d)}</p></header><div class="og-tiles">${BA.map((x,i)=>x.p!==p.id?'':`<article class="og-t ba-panel">
       <h4>${esc(x.title)}</h4><div class="ba-d" data-i="${i}">${DG(i)}</div><p class="im">${esc(x.impact)}</p><p class="be">${esc(x.benefit)}</p>
-      <details><summary>Read the before and after</summary><dl><dt class="b">Before GreenLedger</dt><dd><b>${esc(x.bh)}</b>${esc(x.bd)}</dd><dt class="a">After GreenLedger</dt><dd><b>${esc(x.ah)}</b>${esc(x.ad)}</dd></dl></details></article>`).join('')}</div></div>`).join('');
+      <details><summary>Read the before and after</summary><dl><dt class="b">Before GreenLedger™</dt><dd><b>${esc(x.bh)}</b>${esc(x.bd)}</dd><dt class="a">After GreenLedger™</dt><dd><b>${esc(x.ah)}</b>${esc(x.ad)}</dd></dl></details></article>`).join('')}</div></div>`).join('');
     const ds=[...host.querySelectorAll('.ba-d')];
     if(still)ds.forEach(d=>d.classList.add('after'));
     else{const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){io.unobserve(e.target);setTimeout(()=>e.target.classList.add('after'),500)}}),{threshold:.6});ds.forEach(d=>io.observe(d))}
@@ -1854,9 +1861,9 @@ const DG=(()=>{
     function show(i,auto){if(body.children.length&&!still&&!show.now){clearTimeout(swapT);body.animate([{opacity:1},{opacity:0}],{duration:140,easing:'ease-in',fill:'forwards'});swapT=setTimeout(()=>{show.now=1;show(i,auto);show.now=0;body.getAnimations().forEach(a=>a.cancel())},140);return}
       I=i;const x=BA[i],p=PILLARS.find(q=>q.id===x.p);
       panel.querySelector('.gw-hd small').textContent=`${p.label} · ${i+1} of ${N}`;panel.querySelector('.gw-hd h3').textContent=x.title;
-      body.innerHTML=`<div class="gw-col b gw-swap"><small>Before GreenLedger</small><h4>${esc(x.bh)}</h4><p>${esc(x.bd)}</p></div>
+      body.innerHTML=`<div class="gw-col b gw-swap"><small>Before GreenLedger™</small><h4>${esc(x.bh)}</h4><p>${esc(x.bd)}</p></div>
         <div class="gw-mid gw-swap d1"><figure class="gw-plate" title="Replay"><div class="ba-d">${DG(i)}</div><figcaption><span>Illustration</span><button class="gw-replay" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg>Replay</button></figcaption></figure></div>
-        <div class="gw-col a gw-swap d2"><small>After GreenLedger</small><h4>${esc(x.ah)}</h4><p>${esc(x.ad)}</p></div>`;
+        <div class="gw-col a gw-swap d2"><small>After GreenLedger™</small><h4>${esc(x.ah)}</h4><p>${esc(x.ad)}</p></div>`;
       out.querySelector('b').textContent=x.impact;out.querySelector('span').textContent=x.benefit;
       host.querySelectorAll('.gw-rail .tk').forEach(b=>{const k=+b.dataset.i;b.classList.remove('on');b.classList.toggle('done',k<i);b.setAttribute('aria-current',k===i?'step':'false')});
       const cur=host.querySelector(`.gw-rail .tk[data-i="${i}"]`);void cur.offsetWidth;cur.classList.add('on');
@@ -1885,7 +1892,7 @@ const DG=(()=>{
     const show=i=>{I=i;const x=BA[i];clearTimeout(timer);
       host.querySelectorAll('.ex-list button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===i));
       stage.innerHTML=`<div class="ex-swap"><div class="ex-head"><h3>${esc(x.title)}</h3>${seg()}</div><div class="ex-fig ba-d">${DG(i)}</div>
-        <div class="ex-copy"><div class="bf"><small>Before GreenLedger</small><h4>${esc(x.bh)}</h4><p>${esc(x.bd)}</p></div><div class="af"><small>After GreenLedger</small><h4>${esc(x.ah)}</h4><p>${esc(x.ad)}</p></div></div>
+        <div class="ex-copy"><div class="bf"><small>Before GreenLedger™</small><h4>${esc(x.bh)}</h4><p>${esc(x.bd)}</p></div><div class="af"><small>After GreenLedger™</small><h4>${esc(x.ah)}</h4><p>${esc(x.ad)}</p></div></div>
         <div class="ex-imp"><b>${esc(x.impact)}</b><span>${esc(x.benefit)}</span></div></div>`;
       state(false);if(still)state(true);else timer=setTimeout(()=>state(true),1100)};
     host.querySelector('.ex-list').onclick=e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)};
@@ -1968,7 +1975,7 @@ function indPanels(IND,chart){
    q.classList.remove('swap');void q.offsetWidth;q.classList.add('swap');$('#insights').dispatchEvent(new Event('sx:breath'))});}
 
 const TEAM=[
- ['Sayan Maitra','Founder & CEO, GreenLedger','Carousel Sample SM1.png','https://www.linkedin.com/in/sayanmaitra','Sayan Maitra is a sustainability and business intelligence leader with over a decade of experience helping organizations transform ESG reporting through technology and data-driven decision making. Recognized as Global Sustainability Leader 2026 by The CEO Magazine and Top Icon of India 2024 by Business Talkz, he has collaborated with organizations including PwC, CII, and Fujisoft to deliver ESG, sustainability, and digital transformation initiatives across India and the GCC. His expertise spans ESG intelligence, predictive analytics, carbon accounting, and scalable enterprise solutions.'],
+ ['Sayan Maitra','Founder & CEO, GreenLedger™','Carousel Sample SM1.png','https://www.linkedin.com/in/sayanmaitra','Sayan Maitra is a sustainability and business intelligence leader with over a decade of experience helping organizations transform ESG reporting through technology and data-driven decision making. Recognized as Global Sustainability Leader 2026 by The CEO Magazine and Top Icon of India 2024 by Business Talkz, he has collaborated with organizations including PwC, CII, and Fujisoft to deliver ESG, sustainability, and digital transformation initiatives across India and the GCC. His expertise spans ESG intelligence, predictive analytics, carbon accounting, and scalable enterprise solutions.'],
  ['Shubhi Goel','Board Advisor-Climate Finance','team-5.jpeg','https://www.linkedin.com/in/shubhi-goel22','Shubhi Goel is a Climate Finance Expert and Sustainability Consultant with over 6 years of experience in climate finance, carbon accounting, CBAM, ESG reporting, and industrial decarbonisation. An ISO 14064-certified auditor, she specializes in market mechanisms, GHG accounting, Emission Trading Schemes (ETS), and environmental integrity. She has worked on diverse consulting projects across sectors, where she identified key gaps in inclusive development, climate education, and community engagement, which led her to found Parijata, a non-profit close to her heart focused on environmental protection and social impact'],
  ['Annyotamo Barman','Lead Software Engineer, Full Stack Cloud Engineer','team-3.jpeg','https://www.linkedin.com/in/annyotamo-barman-030184391',"Annyotamo Barman is a Full Stack & Cloud Engineer specializing in scalable enterprise applications, cloud infrastructure, and production-grade backend systems. With experience delivering solutions for clients across Dubai, Germany, and New Zealand, he has built secure, high-performance platforms using Next.js, Node.js, FastAPI, AWS, PostgreSQL, and MongoDB. His expertise spans enterprise software architecture, cloud deployment, API design, multi-tenant SaaS systems, and ESG technology, driving the engineering behind GreenLedger's modern sustainability platform."],
  ['Juhi Roy','GHG Accounting Professional, ESG Specialist','team-4.jpeg','https://www.linkedin.com/in/juhiroyesg','Juhi Roy is an ESG and Carbon Accounting professional specializing in Scope 1–3 emissions, CBAM, BRSR, Life Cycle Assessment (LCA), and sustainability reporting. She holds certifications in GHG Accounting Lead Verifier (TÜV SÜD), ISO 14001:2015 Lead Auditor (CQI IRCA), Integrated LCA & Product Carbon Footprint (ISO 14040/14044/14067), CSRD Fundamentals, and GRI Reporting. With expertise in greenhouse gas inventories, environmental compliance, and sustainability frameworks, she helps organizations build accurate, audit-ready ESG and carbon reporting systems.']];

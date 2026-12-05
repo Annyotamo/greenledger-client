@@ -4,7 +4,7 @@ import ThemeProvider from "@/components/providers/ThemeProvider";
 import { TenantShell } from "@/components/layout/TenantShell";
 
 export const metadata: Metadata = {
-    title: "Dashboard | GreenLedger ESG Reporting",
+    title: "Dashboard | GreenLedger™ ESG Reporting",
     description: "Real-time environmental performance monitoring and GHG accounting.",
 };
 

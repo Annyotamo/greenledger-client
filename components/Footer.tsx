@@ -17,7 +17,7 @@ export default function Footer() {
         <footer className="mt-14 rounded-2xl border border-white/70 bg-white/80 p-6 text-sm text-slate-600 section-bg backdrop-blur-sm sm:p-7 mb-6 font-(--font-hanken)">
             <div className="flex flex-col gap-6 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
                 <div className="max-w-md">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-emerald-900">GreenLedger</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-emerald-900">GreenLedger™</p>
                     <p className="mt-2 text-xs leading-relaxed">
                         ESG reporting, carbon accounting, and supply chain traceability on one platform designed for
                         audit ready enterprises and consumer-trusted brands.
@@ -164,7 +164,7 @@ export default function Footer() {
                     </div>
                 </div>
                 <p className="text-xs text-slate-500 sm:w-full sm:text-center">
-                    © {new Date().getFullYear()} GreenLedger. All rights reserved.
+                    © {new Date().getFullYear()} GreenLedger™. All rights reserved.
                 </p>
             </div>
         </footer>

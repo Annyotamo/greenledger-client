@@ -145,12 +145,16 @@ export function SiteNav({ home = false }: { home?: boolean }) {
             {home ? (
                 <a className="glass logo" href="#">
                     <img src={IMG.logo} alt="" />
-                    <span>GreenLedger</span>
+                    <span>
+                        GreenLedger<sup className="tm">™</sup>
+                    </span>
                 </a>
             ) : (
                 <Link className="glass logo" href="/">
                     <img src={IMG.logo} alt="" />
-                    <span>GreenLedger</span>
+                    <span>
+                        GreenLedger<sup className="tm">™</sup>
+                    </span>
                 </Link>
             )}
             <div className="glass links">
@@ -232,7 +236,9 @@ export function SiteFooter({ home = false }: { home?: boolean }) {
                     <div className="f-head">
                         <Link className="f-brand f-fade" style={cssVars({ "--i": 0 })} href="/">
                             <img src={IMG.logo} alt="" />
-                            GreenLedger
+                            <span>
+                                GreenLedger<sup className="tm">™</sup>
+                            </span>
                         </Link>
                         <p className="f-lede f-fade" style={cssVars({ "--i": 1 })}>
                             ESG reporting, carbon accounting, and supply chain traceability on one platform designed for audit ready enterprises and consumer-trusted brands.
@@ -326,10 +332,11 @@ export function SiteFooter({ home = false }: { home?: boolean }) {
                                 {ch}
                             </span>
                         ))}
+                        <sup className="f-tm">™</sup>
                     </p>
                 </div>
                 <div className="copy">
-                    <span>© 2026 GreenLedger. All rights reserved.</span>
+                    <span>© 2026 GreenLedger™. All rights reserved.</span>
                     <a href="#">Back to top ↑</a>
                 </div>
             </div>

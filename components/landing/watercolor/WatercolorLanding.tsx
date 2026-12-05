@@ -36,7 +36,7 @@ const SOLUTIONS = [
         href: "/brsr-reporting",
         img: SCOPE_PHOTO[2],
         alt: "High-voltage transmission pylons carrying power lines across a field",
-        lede: "Pre-configured Principle 6 matrices for SEBI's Business Responsibility and Sustainability Report, compiled from the activity data your teams already record.",
+        lede: "The complete SEBI Business Responsibility and Sustainability Report: general disclosures, policies and all nine principles, with Principle 6 compiled from the activity data your teams already record.",
         points: ["Energy", "Water", "Waste", "Air"],
     },
     {

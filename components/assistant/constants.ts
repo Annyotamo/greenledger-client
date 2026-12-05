@@ -1,7 +1,7 @@
 import type { ApiRequestError } from "@/lib/utils/error";
 
 export const STARTER_PROMPTS: readonly string[] = [
-    "What does GreenLedger ESG do?",
+    "What does GreenLedger™ ESG do?",
     "How do I log Scope 1 fuel or custom fuel lab data?",
     "Explain Scope 2 captive power and double-counting rules.",
     "How do I amend an approved activity?",

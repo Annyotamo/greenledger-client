@@ -215,7 +215,7 @@ function TotpSetupWizardContent({
             {step === "password" && (
                 <form onSubmit={handleStartSetup} className="mt-5 space-y-4">
                     <p className="font-sans text-xs leading-relaxed text-on-surface-variant">
-                        Confirm your current GreenLedger account password to generate a private authenticator enrollment QR code.
+                        Confirm your current GreenLedger™ account password to generate a private authenticator enrollment QR code.
                     </p>
 
                     <div>

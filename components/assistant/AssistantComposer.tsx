@@ -58,7 +58,7 @@ export function AssistantComposer({
                     placeholder={
                         disabledReason
                             ? disabledReason
-                            : "Ask about GreenLedger ESG scopes, disclosures, facilities, or workflows..."
+                            : "Ask about GreenLedger™ ESG scopes, disclosures, facilities, or workflows..."
                     }
                     aria-label="Ask GreenLedger ESG Assistant"
                     className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent px-1.5 py-1 text-[13px] text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none disabled:cursor-not-allowed"

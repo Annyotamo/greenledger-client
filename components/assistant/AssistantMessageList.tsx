@@ -30,9 +30,9 @@ function formatMessageTime(iso: string): string {
 }
 
 function formatRejectionTag(reason: string | null): string {
-    if (!reason || reason === "off_topic") return "Outside GreenLedger Scope";
+    if (!reason || reason === "off_topic") return "Outside GreenLedger™ Scope";
     if (reason === "policy_refusal" || reason === "prompt_injection") return "Policy Guardrail";
-    return "Outside GreenLedger Scope";
+    return "Outside GreenLedger™ Scope";
 }
 
 export function AssistantMessageList({
@@ -73,7 +73,7 @@ export function AssistantMessageList({
                         <MaterialIcon name="smart_toy" size="lg" />
                     </div>
                     <h3 className="text-base font-semibold text-on-surface">
-                        GreenLedger ESG AI Assistant
+                        GreenLedger™ ESG AI Assistant
                     </h3>
                     <p className="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
                         Ask questions about Scope 1–3 emission workflows, BRSR, EU CBAM, EIA monitoring,
@@ -185,7 +185,7 @@ export function AssistantMessageList({
                             <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:-0.15s]" />
                             <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary" />
                         </span>
-                        <span>Searching GreenLedger knowledge base...</span>
+                        <span>Searching GreenLedger™ knowledge base...</span>
                     </div>
                 </div>
             )}

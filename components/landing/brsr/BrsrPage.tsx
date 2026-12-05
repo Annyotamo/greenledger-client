@@ -3,17 +3,31 @@
 /**
  * Public BRSR page (/brsr-reporting; /brsr is the tenant app), in the watercolour paper system of the landing, CBAM and GHG pages.
  * Copy is the landing's BRSR section and the two BRSR-related before/after entries from the landing's CBAM walkthrough.
+ * COVER mirrors the four parts of the tenant BRSR workspace (components/brsr/BrsrOverviewTab.tsx).
  */
 import { useState } from "react";
 import { SiteNav, SiteFooter, fraunces, cssVars, navIcon } from "../watercolor/SiteChrome";
 import { BRSR } from "./brsrData";
 import "./brsr.css";
 
+const COVER = [
+    ["Section A", "General disclosures", "Corporate details, plants and offices, products, workforce, CSR and grievance redressal."],
+    ["Section B", "Management and process", "The NGRBC policy matrix for Principles 1 to 9, board oversight, goals and certifications."],
+    ["Section C · Principle 6", "Environment", "Energy, water, air emissions, waste and ecology, compiled from your plant's activity data."],
+    ["Section C · Principles 1 to 5, 7 to 9", "Social and governance", "Ethics, products, workforce, stakeholders, human rights, public policy, inclusive growth and consumers."],
+];
+
 const SHIFTS = [
     {
-        title: "BRSR Principle 6 Automation",
-        before: ["3-week crunch per filing cycle", "Energy, water, waste, and air data gathered in disconnected files and manually reformatted under deadline pressure."],
-        after: ["Continuous BRSR Principle 6 engine", "Environmental figures automatically aggregate into BRSR Principle 6 templates ready when filing opens."],
+        title: "Full BRSR Report Automation",
+        before: [
+            "3-week crunch per filing cycle",
+            "General disclosures, policies, and data for all nine principles gathered from disconnected files and manually reformatted under deadline pressure.",
+        ],
+        after: [
+            "Continuous BRSR reporting engine",
+            "Sections A, B, and C come together in one workspace, Principle 6 figures aggregate from plant data, and the full report is ready when filing opens.",
+        ],
         impact: "Save 120+ Hours / Cycle",
         benefit: "Reduces filing scramble from weeks to hours",
     },
@@ -102,9 +116,18 @@ export default function BrsrPage() {
                             BRSR reporting, ready from the <em>plant floor</em>
                         </h1>
                         <p>
-                            Pre-configured Principle 6 matrices for SEBI&apos;s Business Responsibility and Sustainability Report. Energy, water, waste and air are compiled from the
-                            activity data your teams already record, with the supporting documents attached.
+                            The complete SEBI Business Responsibility and Sustainability Report in one workspace, exported as a single filing-ready PDF. Principle 6 figures are
+                            compiled from the activity data your teams already record, with the supporting documents attached.
                         </p>
+                        <ol className="brsr-cover" aria-label="What the BRSR report covers">
+                            {COVER.map(([part, name, desc]) => (
+                                <li key={name}>
+                                    <small>{part}</small>
+                                    <b>{name}</b>
+                                    <span>{desc}</span>
+                                </li>
+                            ))}
+                        </ol>
                     </div>
                     <div className="brsr-modules">
                         <Modules />

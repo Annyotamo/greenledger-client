@@ -163,7 +163,7 @@ export const ALL_FEATURES: FeatureMeta[] = [
         key: "ai_assistant",
         label: "AI Assistant",
         category: "analytics",
-        description: "In-app GreenLedger ESG AI assistant chatbot.",
+        description: "In-app GreenLedger™ ESG AI assistant chatbot.",
         route: "/dashboard",
     },
     // 5. Governance

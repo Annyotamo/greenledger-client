@@ -81,7 +81,7 @@ export function AssistantSessionSidebar({
                             No saved conversations yet
                         </p>
                         <p className="mt-1 text-[11px] text-on-surface-variant/70">
-                            Ask a GreenLedger question to start your first thread.
+                            Ask a GreenLedger™ question to start your first thread.
                         </p>
                     </div>
                 ) : (

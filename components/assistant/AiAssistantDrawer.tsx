@@ -257,7 +257,7 @@ export function AiAssistantDrawer() {
 
                                 <div>
                                     <h2 className="text-sm font-semibold text-on-surface">
-                                        GreenLedger ESG Assistant
+                                        GreenLedger™ ESG Assistant
                                     </h2>
                                     <div className="flex items-center gap-2 text-[11px] text-on-surface-variant">
                                         <span>

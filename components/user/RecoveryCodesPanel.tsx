@@ -37,7 +37,7 @@ export function RecoveryCodesPanel({
 
     const handleDownloadTxt = () => {
         const lines = [
-            "GreenLedger ESG Platform — Authenticator Backup Recovery Codes",
+            "GreenLedger™ ESG Platform — Authenticator Backup Recovery Codes",
             accountEmail ? `Account: ${accountEmail}` : "",
             `Generated: ${new Date().toISOString()}`,
             "",

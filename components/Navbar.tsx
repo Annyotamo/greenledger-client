@@ -40,7 +40,7 @@ const Navbar = ({ variant = "landing" }: NavbarProps) => {
                             isLight ? "text-emerald-950" : "text-white"
                         }`}
                     >
-                        GreenLedger
+                        GreenLedger™
                     </span>
                 </Link>
 

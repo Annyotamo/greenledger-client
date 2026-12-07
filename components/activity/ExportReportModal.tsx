@@ -16,6 +16,7 @@ import {
 } from "date-fns";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
+import { Portal } from "@/components/ui/portal";
 import { CustomSelect, type CustomSelectOption } from "@/components/ui/select";
 
 type ExportReportModalProps = {
@@ -173,6 +174,7 @@ export function ExportReportModal({
     if (!isOpen) return null;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-fade-in">
             <button
                 type="button"
@@ -398,5 +400,6 @@ export function ExportReportModal({
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

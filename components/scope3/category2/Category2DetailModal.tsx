@@ -4,6 +4,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Category2SpendEntry } from "@/lib/scope3/category2/types";
 import { Scope3DocumentsSection } from "@/components/scope3/documents/Scope3DocumentsSection";
+import { Portal } from "@/components/ui/portal";
 
 interface Category2DetailModalProps {
     entry: Category2SpendEntry | null;
@@ -14,6 +15,7 @@ export function Category2DetailModal({ entry, onClose }: Category2DetailModalPro
     if (!entry) return null;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
             <div
                 className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm transition-opacity"
@@ -44,7 +46,7 @@ export function Category2DetailModal({ entry, onClose }: Category2DetailModalPro
                             {entry.factor?.commodityTitle ?? "Capital Goods Spend"}
                         </h3>
                         <p className="font-sans text-xs font-medium text-on-surface-variant">
-                            NAICS {entry.factor?.naicsCode ?? "333111"} • Period: {entry.reportingPeriod}
+                            NAICS {entry.factor?.naicsCode ?? "333111"} â€¢ Period: {entry.reportingPeriod}
                         </p>
                     </div>
 
@@ -65,7 +67,7 @@ export function Category2DetailModal({ entry, onClose }: Category2DetailModalPro
                             <div className="space-y-1">
                                 <div className="flex justify-between font-sans text-sm">
                                     <span className="text-on-surface-variant">Spend in INR:</span>
-                                    <span className="font-semibold text-primary tabular-nums">₹{entry.spendInInr.toLocaleString()}</span>
+                                    <span className="font-semibold text-primary tabular-nums">â‚¹{entry.spendInInr.toLocaleString()}</span>
                                 </div>
                                 <div className="flex justify-between font-sans text-sm">
                                     <span className="text-on-surface-variant">Spend Year:</span>
@@ -73,7 +75,7 @@ export function Category2DetailModal({ entry, onClose }: Category2DetailModalPro
                                 </div>
                                 <div className="flex justify-between font-sans text-sm">
                                     <span className="text-on-surface-variant">Exchange Rate:</span>
-                                    <span className="font-semibold text-primary tabular-nums">₹{entry.exchangeRateUsdToInr}/USD</span>
+                                    <span className="font-semibold text-primary tabular-nums">â‚¹{entry.exchangeRateUsdToInr}/USD</span>
                                 </div>
                                 <div className="flex justify-between font-sans text-sm pt-1 border-t border-outline-variant/30">
                                     <span className="text-on-surface-variant font-medium">Spend in USD:</span>
@@ -89,11 +91,11 @@ export function Category2DetailModal({ entry, onClose }: Category2DetailModalPro
                             <div className="space-y-1">
                                 <div className="flex justify-between font-sans text-sm">
                                     <span className="text-on-surface-variant">Total Calculated:</span>
-                                    <span className="font-semibold text-primary tabular-nums">{entry.calculatedTCo2e.toFixed(4)} tCO₂e</span>
+                                    <span className="font-semibold text-primary tabular-nums">{entry.calculatedTCo2e.toFixed(4)} tCOâ‚‚e</span>
                                 </div>
                                 <div className="flex justify-between font-sans text-sm">
                                     <span className="text-on-surface-variant">In Kilograms:</span>
-                                    <span className="font-semibold text-primary tabular-nums">{entry.calculatedKgCo2e.toLocaleString()} kgCO₂e</span>
+                                    <span className="font-semibold text-primary tabular-nums">{entry.calculatedKgCo2e.toLocaleString()} kgCOâ‚‚e</span>
                                 </div>
                                 <div className="flex justify-between font-sans text-sm">
                                     <span className="text-on-surface-variant">Factor with Margins:</span>
@@ -113,10 +115,10 @@ export function Category2DetailModal({ entry, onClose }: Category2DetailModalPro
                                     Producer Price Component (Without Margins)
                                 </span>
                                 <p className="font-display text-xl font-bold tracking-tight text-primary tabular-nums">
-                                    {entry.calculatedTCo2eWithoutMargins.toFixed(4)} <span className="text-xs font-normal">tCO₂e</span>
+                                    {entry.calculatedTCo2eWithoutMargins.toFixed(4)} <span className="text-xs font-normal">tCOâ‚‚e</span>
                                 </p>
                                 <p className="font-sans text-xs text-on-surface-variant tabular-nums">
-                                    Factor: {entry.factor?.kgCo2ePerUsdWithoutMargins ?? 0.4480} kgCO₂e/USD
+                                    Factor: {entry.factor?.kgCo2ePerUsdWithoutMargins ?? 0.4480} kgCOâ‚‚e/USD
                                 </p>
                             </div>
 
@@ -125,10 +127,10 @@ export function Category2DetailModal({ entry, onClose }: Category2DetailModalPro
                                     Trade &amp; Freight Distribution Margin
                                 </span>
                                 <p className="font-display text-xl font-bold tracking-tight text-secondary tabular-nums">
-                                    {entry.marginTCo2e.toFixed(4)} <span className="text-xs font-normal">tCO₂e</span>
+                                    {entry.marginTCo2e.toFixed(4)} <span className="text-xs font-normal">tCOâ‚‚e</span>
                                 </p>
                                 <p className="font-sans text-xs text-on-surface-variant tabular-nums">
-                                    Factor: {entry.factor?.marginKgCo2ePerUsd ?? 0.0640} kgCO₂e/USD
+                                    Factor: {entry.factor?.marginKgCo2ePerUsd ?? 0.0640} kgCOâ‚‚e/USD
                                 </p>
                             </div>
                         </div>
@@ -167,5 +169,6 @@ export function Category2DetailModal({ entry, onClose }: Category2DetailModalPro
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

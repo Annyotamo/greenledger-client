@@ -4,6 +4,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Scope3DocumentsSection } from "./Scope3DocumentsSection";
 import { formatScope3CategoryLabel } from "@/lib/scope3/documents/types";
+import { Portal } from "@/components/ui/portal";
 
 interface Scope3DocumentManagerModalProps {
     isOpen: boolean;
@@ -25,6 +26,7 @@ export function Scope3DocumentManagerModal({
     if (!isOpen || !activityId) return null;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
             <div
                 className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity"
@@ -77,6 +79,7 @@ export function Scope3DocumentManagerModal({
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }
 

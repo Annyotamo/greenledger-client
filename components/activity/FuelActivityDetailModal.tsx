@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
+import { Portal } from "@/components/ui/portal";
 import { useFuelActivity } from "@/lib/activity/hooks";
 import type { FuelActivity } from "@/lib/activity/types";
 import { formatSubUnitTypeLabel } from "@/lib/facility/types";
@@ -102,6 +103,7 @@ export function FuelActivityDetailModal({
     const facilityLocation = [activity.facilityCity, activity.facilityCountry].filter(Boolean).join(", ");
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm">
             <div className="w-full max-w-5xl max-h-[calc(100vh-2rem)] overflow-hidden rounded-xl bg-white shadow-2xl ring-1 ring-slate-200/60 flex flex-col">
                 {/* Header Bar */}
@@ -540,5 +542,6 @@ export function FuelActivityDetailModal({
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

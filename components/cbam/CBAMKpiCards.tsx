@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Card } from "@/components/ui/card";
 import type { CBAMInstallationProfile, CBAMSourceStreamsSummary } from "@/lib/cbam/types";

@@ -1,0 +1,1671 @@
+================================================================================
+GREENLEDGER ESG PLATFORM — EU CBAM MODULE
+HARDENING CHANGES, FULL API CONTRACT & FRONTEND IMPLEMENTATION GUIDE
+================================================================================
+Generated: 2026-12-07
+Target Audience: Frontend Engineering Team / Frontend AI Agent
+Backend Base Prefix: /api/v1/tenant/cbam
+Module RBAC Feature Key: "cbam" (FeatureKey.CBAM)
+================================================================================
+
+
+--------------------------------------------------------------------------------
+TABLE OF CONTENTS
+--------------------------------------------------------------------------------
+1. ARCHITECTURE, AUTHENTICATION, RBAC & STANDARD ENVELOPES
+2. CBAM CURRENT CHANGES & HARDENING SECTION (WHAT CHANGED & FRONTEND IMPACT)
+3. ENUMS & TYPESCRIPT TYPE DEFINITIONS (EXACT 1:1 BACKEND CONTRACTS)
+4. COMPLETE ENDPOINT REFERENCE (ALL 25 CBAM ENDPOINTS)
+   4A. Master Catalog & Reference Endpoints (/catalog/* — 9 Endpoints)
+   4B. Installation Setup, Lifecycle & Excel Export (/installation/* — 8 Endpoints)
+   4C. Source Streams & Calculation Engine (/installation/{id}/source-streams/* — 8 Endpoints)
+5. COMPLETE ERROR CATALOG & VALIDATION PAYLOAD FORMAT
+6. PRODUCTION FRONTEND IMPLEMENTATION PLAYBOOK (STATE, FORMS, UX & GOTCHAS)
+
+
+================================================================================
+1. ARCHITECTURE, AUTHENTICATION, RBAC & STANDARD ENVELOPES
+================================================================================
+
+1.1 Base URL & Authentication
+-----------------------------
+All CBAM endpoints are mounted under:
+  /api/v1/tenant/cbam
+
+Required HTTP Headers on every request:
+  Authorization: Bearer <access_token>
+  Content-Type: application/json   (for POST / PUT requests)
+
+Backend Dependencies Resolved Per Request:
+  - get_current_user   : Validates JWT Bearer token (active session, active & verified user).
+  - get_current_tenant : Resolves user.tenant_id and requires tenant.is_active == true.
+  - RBAC Guard         : Enforces FeatureKey.CBAM ("cbam") access level.
+
+1.2 RBAC Matrix for FeatureKey.CBAM ("cbam")
+--------------------------------------------
+All routes under /api/v1/tenant/cbam enforce at least READ permission via router-level
+dependency: require_read(FeatureKey.CBAM).
+All state-mutating routes (POST, PUT, DELETE) enforce WRITE permission via:
+require_write(FeatureKey.CBAM).
+
+Role / Effective Access Level Table (unless overridden in user.custom_permissions["cbam"]):
+  - UserRole.TENANT_OWNER  -> ADMIN  (All READ + WRITE routes allowed)
+  - UserRole.TENANT_ADMIN  -> ADMIN  (All READ + WRITE routes allowed)
+  - UserRole.ESG_TEAM      -> WRITE  (All READ + WRITE routes allowed)
+  - UserRole.AUDITOR       -> READ   (GET & calculate-preview & export-excel allowed; POST/PUT/DELETE installation or source streams -> 403 AUTH_PERMISSION_DENIED)
+  - UserRole.FACILITY_HEAD -> NONE   (ALL /cbam/* endpoints return 403 AUTH_PERMISSION_DENIED)
+
+Note on calculate-preview:
+  POST /api/v1/tenant/cbam/installation/{installation_id}/source-streams/calculate-preview
+  uses router-level READ permission (it does NOT mutate DB state). Auditors with READ can
+  call calculate-preview; FACILITY_HEAD (NONE) gets 403.
+
+Note on export-excel:
+  GET /api/v1/tenant/cbam/installation/{installation_id}/export-excel
+  uses router-level READ permission and writes an audit log entry (CBAM_INSTALLATION_EXPORTED).
+
+1.3 Standard Success JSON Envelope (APIResponse<T>)
+---------------------------------------------------
+Every JSON endpoint (all endpoints EXCEPT export-excel binary stream) returns APIResponse<T>:
+
+  {
+    "success": true,
+    "status_code": 200,
+    "message": "Human-readable status message",
+    "data": <T | null>,
+    "error": null,
+    "method": "GET",
+    "path": "/api/v1/tenant/cbam/...",
+    "timestamp": "2026-12-07T04:00:00.123456Z"
+  }
+
+HTTP Status Codes for Success:
+  - 200 OK      : All GET, PUT, POST .../activate, POST .../calculate-preview, DELETE
+  - 201 Created : POST /installation, POST .../source-streams, POST .../source-streams/bulk
+
+1.4 Standard Error JSON Envelope (APIResponse<null> with APIError)
+------------------------------------------------------------------
+Every error (domain BaseAppException, FastAPI HTTPException, Pydantic 422 RequestValidationError,
+or unhandled 500) returns the SAME outer envelope with success = false and data = null:
+
+  {
+    "success": false,
+    "status_code": 422,
+    "message": "Human-readable summary",
+    "data": null,
+    "error": {
+      "error_code": "CBAM_VALIDATION_ERROR",
+      "detail": "Detailed error explanation",
+      "validation": null   // Populated as array ONLY for 422 VALIDATION_ERROR (Pydantic/JSON errors)
+    },
+    "method": "POST",
+    "path": "/api/v1/tenant/cbam/...",
+    "timestamp": "2026-12-07T04:00:00.123456Z"
+  }
+
+CRITICAL FRONTEND DOWNLOAD NOTE:
+  When calling GET /installation/{installation_id}/export-excel, a failure (403, 404, 500) returns
+  application/json in the above APIResponse envelope, NOT an .xlsx file. Always check
+  response.ok / Content-Type before saving the blob!
+
+
+================================================================================
+2. CBAM CURRENT CHANGES & HARDENING SECTION (WHAT CHANGED & FRONTEND IMPACT)
+================================================================================
+
+Below is the complete, detailed summary of all backend fixes and hardening implemented across
+the CBAM module and what the frontend must support or adapt to:
+
+2.1 Master Catalog & Schema Fixes
+---------------------------------
+1. Iron & Steel Direct/Indirect Applicability Flags Fixed:
+   - Previously, 3 Iron & Steel categories in seed_cbam_aggregated_goods_categories.py
+     incorrectly had indirect_emissions_applicable = False.
+   - Now ALL 6 Iron & Steel categories have:
+       direct_emissions_applicable = true
+       indirect_emissions_applicable = true
+   - Frontend Impact: Category cards/selectors reading indirect_emissions_applicable will now
+     correctly show both direct and indirect emissions applicability for all Iron & Steel goods.
+
+2. Clean Schema Exports:
+   - app/schemas/cbam/__init__.py now exports the exact schema names including
+     CBAMFuelProfileOption, CBAMFuelDetailOption, CBAMIPCCFuelOption, and *Input/*Response DTOs.
+
+2.2 Numeric Precision & Serialization (CBAMNum)
+-----------------------------------------------
+1. Source stream numerical columns in PostgreSQL (activity_data, biomass_fraction, ncv,
+   emission_factor, oxidation_factor, carbon_content, fossil_co2_emissions,
+   biomass_co2_emissions, energy_content_fossil_tj, energy_content_bio_tj) were upgraded from
+   IEEE float to exact SQL Numeric(20, 6) and Python Decimal arithmetic on the backend.
+2. Output JSON Serialization (CBAMNum):
+   - All numeric fields in CBAMSourceStreamResponse, CBAMSourceStreamCalculatePreviewResponse,
+     and CBAMInstallationEmissionsSummary serialize as JSON numbers (float) for frontend
+     compatibility, rounded to 4 decimal places where applicable on computed results.
+   - Request payloads accept JSON numbers OR numeric strings (e.g. 252000 or "252000.1234"),
+     validated into Decimal cleanly by Pydantic.
+
+2.3 Soft Deletes & Slot Reuse Partial Unique Index
+--------------------------------------------------
+1. Source Stream Soft Deletes:
+   - Deleting a source stream (DELETE .../source-streams/{stream_id}) or replacing streams via
+     bulk save (POST .../source-streams/bulk) now soft-deletes rows (is_deleted = true,
+     deleted_at = UTC) instead of hard deleting, preserving audit history.
+2. Partial Unique Index (ix_cbam_source_streams_inst_slot):
+   - Uniqueness of (installation_id, slot_number) applies ONLY WHERE is_deleted = false.
+   - Frontend Impact: Reusing a previously deleted slot_number (1..75) now succeeds cleanly
+     without false unique constraint crashes.
+
+2.4 Hardened Source Stream Validation & Unit-Aware IPCC Resolution
+------------------------------------------------------------------
+1. Strict Methodology & Sign Rules (CBAMSourceStreamCreate & CBAMSourceStreamUpdate):
+   - activity_data MUST be non-zero finite (!= 0). Zero or NaN/Inf is rejected.
+   - If method == "Combustion":
+       * activity_data MUST be strictly positive (> 0). Negative numbers -> 422.
+       * Must supply EITHER emission_factor OR ipcc_fuel_id.
+       * If emission_factor is supplied directly, emission_factor_unit is required.
+       * If emission_factor_unit == "tCO2/TJ", ncv is required unless resolved via ipcc_fuel_id.
+       * Unit compatibility matrix enforced:
+           - activity_unit == "t"       -> emission_factor_unit MUST be "tCO2/t" OR "tCO2/TJ".
+           - activity_unit == "1000Nm3" -> emission_factor_unit MUST be "tCO2/1000Nm3" OR "tCO2/TJ".
+   - If method == "Mass Balance":
+       * activity_data MAY be positive (raw material input) OR negative (product output), != 0.
+       * carbon_content (in tC/unit, >= 0) is REQUIRED.
+       * ncv is OPTIONAL; if supplied, energy_content_fossil_tj and energy_content_bio_tj are
+         calculated as AD * (NCV / 1000) * share. If omitted, energy fields return null.
+
+2. Unit-Aware IPCC Fallback Resolution & Persistence:
+   - Previously, selecting an IPCC fuel did not convert unit bases properly (e.g., treating kg/GJ
+     as t/unit) and left resolved ncv / emission_factor / emission_factor_unit as null in DB/preview.
+   - Now, when ipcc_fuel_id is provided and manual ncv / emission_factor are omitted:
+       * Backend fetches IPCCFuelEmissionFactor + Fuel.profile + MeasurementUnit.
+       * Missing ipcc_fuel_id raises 404 CBAM_IPCC_FUEL_NOT_FOUND.
+       * Energy units (GJ, TJ, kWh, MWh) convert accurately to "tCO2/TJ" (note: 1 kgCO2/GJ == 1 tCO2/TJ).
+       * Mass units (t, tonnes, kg) convert accurately to "tCO2/t" (or "tCO2/1000Nm3" using gas density).
+       * Volume units (1000Nm3, m3/Nm3, litres) convert accurately using FuelProfile densities.
+       * NCV is automatically populated from FuelProfile.net_cv_gj_per_tonne (scaled by gas density
+         if activity_unit == "1000Nm3").
+       * CRITICAL: The resolved ncv, emission_factor, and emission_factor_unit are now BOTH:
+           (a) Saved onto the persisted CBAMSourceStream row (so Excel export populates H/J/K cells), AND
+           (b) Returned in calculate-preview as:
+               - ncv_applied
+               - emission_factor_applied
+               - emission_factor_unit_applied  <-- NEW FIELD on preview response!
+   - IMPORTANT UPDATE BEHAVIOR (PUT /source-streams/{stream_id}):
+       * Explicit nullable field clearing is now supported! Fields in
+         {ipcc_fuel_id, ncv, emission_factor, emission_factor_unit, carbon_content} can be cleared
+         by explicitly sending `"field": null` in the JSON PUT body.
+       * Because resolved IPCC values are now persisted into stream.ncv / stream.emission_factor /
+         stream.emission_factor_unit on create, if the user changes ipcc_fuel_id OR switches from
+         custom EF to IPCC fallback in the edit UI, the frontend MUST send:
+           ncv: null, emission_factor: null, emission_factor_unit: null
+         along with the new ipcc_fuel_id, otherwise omitted keys retain their previously stored values!
+       * When switching method from "Mass Balance" to "Combustion", the frontend can send
+         carbon_content: null if desired, and vice versa when switching to Mass Balance.
+
+3. Explicit Slot Management & Capacity Enforcement:
+   - Creating with an occupied slot_number -> 409 CBAM_SLOT_CONFLICT.
+   - Updating slot_number to an occupied slot -> 409 CBAM_SLOT_CONFLICT.
+   - Creating beyond 75 occupied slots -> 422 CBAM_SLOT_CAPACITY_EXCEEDED.
+   - Bulk save (POST .../bulk) validates unique explicit slot_numbers across the array
+     (duplicate explicit slot -> 422 VALIDATION_ERROR or 409 CBAM_SLOT_CONFLICT) and reserves
+     explicit slots FIRST before auto-assigning remaining unslotted streams to lowest free slots 1..75.
+
+2.5 Hardened Installation Validation, Country Normalization & Multi-Installation Lifecycle
+------------------------------------------------------------------------------------------
+1. NEW Multi-Installation Lifecycle Endpoints:
+   - Previously, installations could be created and updated, but there was no list endpoint, no
+     way to switch the active installation, and no soft-delete endpoint, AND creating a new
+     installation left old installations with is_active=True!
+   - NOW:
+       * POST /installation automatically sets is_active = False on all prior tenant
+         installations and marks the newly created installation is_active = True.
+       * GET  /installation/list returns ALL non-deleted installations for the tenant (ordered
+         with active first / reporting period start date desc).
+       * POST /installation/{installation_id}/activate switches the active installation for the
+         tenant cleanly.
+       * DELETE /installation/{installation_id} soft-deletes the installation (sets
+         is_active=False, is_deleted=True, deleted_at=UTC). Note: GET /installation returns
+         data: null if no active installation exists after deletion!
+
+2. Country Normalization & Validation (CBAM_COUNTRIES — 266 Official Entries):
+   - Previously, sending "IN" stored "IN" verbatim (breaking Excel template country dropdown
+     validation), and arbitrary strings like "Atlantis" were accepted.
+   - NOW:
+       * country (and optional verifier_country) accept EITHER an ISO 3166-1 alpha-2 code
+         (e.g. "IN", "DE", "US") OR the official English country name (case-insensitive, e.g.
+         "india" or "India").
+       * The backend ALWAYS normalizes and stores/returns the official English country name
+         (e.g. "IN" -> "India").
+       * Unknown countries -> 422 CBAM_VALIDATION_ERROR.
+       * Note for purchased_precursors[].country_code: Must be a valid 2-letter ISO code in the
+         266-country CBAM list (stored uppercase e.g. "IN"), and response also enriches
+         country_name (e.g. "India").
+
+3. ReportingPeriod Linkage Validation:
+   - If reporting_period_id is provided (on create or update):
+       * Period must exist for the tenant (else 422 CBAM_VALIDATION_ERROR).
+       * Period must NOT be LOCKED or ARCHIVED (else 422 CBAM_VALIDATION_ERROR).
+       * Installation start_date and end_date MUST fall within [period.period_start, period.period_end]
+         (else 422 CBAM_VALIDATION_ERROR).
+   - Can unlink reporting_period_id on PUT by sending "reporting_period_id": null.
+
+4. Strict Schema Regex & Cross-Entity Validation:
+   - unlocode: Must match ^[A-Z]{2}\s?[A-Z0-9]{3}$ (normalized uppercase, e.g. "IN NSA" or "INNSA").
+   - authorized_rep_email & verifier_rep_email: Validated against ^[^@\s]+@[^@\s]+\.[^@\s]+$;
+     blank strings "" are normalized to null.
+   - Goods G1..G10: slot_number 1..10, unique slots, up to 6 non-blank unique routes (case-insensitive),
+     and routes MUST exist in catalog category.production_routes.
+   - Processes P1..P10:
+       * process_id normalized uppercase and MUST match ^P([1-9]|10)$ (P1..P10), unique across processes.
+       * name must be unique (case-insensitive) across processes.
+       * target_category_id must exist in catalog AND in installation goods G1..G10 (if goods non-empty).
+       * boundary_mode normalized uppercase: "DIRECT" or "BUBBLE".
+       * If boundary_mode == "DIRECT" -> included_precursor_ids MUST be [] (empty). Non-empty -> 422.
+       * If boundary_mode == "BUBBLE" -> included_precursor_ids MUST have 1..6 unique UUIDs. Empty -> 422.
+       * Every UUID in included_precursor_ids MUST:
+           1. Exist in catalog (else 404 CBAM_CATEGORY_NOT_FOUND)
+           2. NOT equal target_category_id (no self-precursor -> 422)
+           3. Be present in the installation's produced goods G1..G10 (bubble = in-house precursors -> 422)
+           4. Be listed in target category's possible_precursor_ids (if non-empty -> 422)
+   - Purchased Precursors PP1..PP20:
+       * precursor_id normalized uppercase and MUST match ^PP([1-9]|1[0-9]|20)$ (PP1..PP20), unique.
+       * country_code must be valid 2-letter ISO code.
+       * Up to 5 non-blank unique production_routes, validated against precursor category.production_routes.
+
+2.6 Excel Exporter & Audit Trail Hardening
+------------------------------------------
+1. Fixed Sheet A_InstData process boundary cell text from lowercase "Only direct production" mismatch
+   to exact EU template enum string "Only direct production" (previously wrote title-cased/wrong text).
+2. Workbook sets calcMode = "auto" and fullCalcOnLoad = True so Excel recalculates all template
+   formulas automatically on open.
+3. Missing template file raises structured 500 JSON error (CBAM_TEMPLATE_NOT_FOUND) instead of raw OS crash.
+4. All mutating CBAM endpoints + export-excel write structured AuditLog records under AuditModule.CBAM
+   ("cbam") using the new CBAM_* AuditLogEventType enum values, and database transactions commit
+   atomically in the route layer after notifications and audit entries flush.
+
+
+================================================================================
+3. ENUMS & TYPESCRIPT TYPE DEFINITIONS (EXACT 1:1 BACKEND CONTRACTS)
+================================================================================
+
+export type UUID = string;
+export type ISODate = string;      // "YYYY-MM-DD"
+export type ISODateTime = string;  // UTC ISO-8601 string
+
+export type CBAMSector = "iron_and_steel";
+export type CBAMGoodsNature = "simple" | "complex";
+export type CBAMGreenhouseGas = "CO2" | "N2O" | "PFC";
+export type CBAMStreamMethod = "Combustion" | "Mass Balance";
+export type CBAMActivityUnit = "t" | "1000Nm3";
+export type CBAMEmissionFactorUnit = "tCO2/TJ" | "tCO2/t" | "tCO2/1000Nm3";
+export type CBAMBoundaryMode = "DIRECT" | "BUBBLE";
+
+// ---- Standard API Envelopes ----
+export interface APIValidationErrorItem {
+  location: string;
+  location_parts: Array<string | number>;
+  position: number | null;
+  message: string;
+  type: string;
+  expected: string | null;
+  context: Record<string, unknown>;
+  body_snippet?: string;
+}
+
+export interface APIError {
+  error_code: string;
+  detail: string | null;
+  validation?: APIValidationErrorItem[] | null;
+}
+
+export interface APIResponse<T> {
+  success: boolean;
+  status_code: number;
+  message: string;
+  data: T | null;
+  error: APIError | null;
+  method: string;
+  path: string;
+  timestamp: ISODateTime;
+}
+
+// ---- Catalog DTOs ----
+export interface CBAMCategorySummary {
+  id: UUID;
+  name: string;
+  slug: string;
+  sector: CBAMSector;
+  goods_nature: CBAMGoodsNature;
+  covered_gases: string[];                 // e.g. ["CO2"]
+  direct_emissions_applicable: boolean;    // true for all Iron & Steel
+  indirect_emissions_applicable: boolean;  // true for all Iron & Steel
+  production_unit: string;                 // e.g. "tonne"
+  production_routes: string[];
+  requires_precursors: boolean;
+  possible_precursor_ids: UUID[];
+  description: string | null;
+  is_active: boolean;
+}
+
+export interface CBAMCategoryDetailResponse extends CBAMCategorySummary {
+  possible_precursors: CBAMCategorySummary[];
+}
+
+export interface CBAMProductionRoutesResponse {
+  category_id: UUID;
+  category_name: string;
+  production_routes: string[];
+}
+
+export interface CBAMProductNamesResponse {
+  category_id: UUID;
+  category_name: string;
+  product_names: string[];
+}
+
+export interface CBAMSpecificationOption {
+  id: UUID;
+  cn_code: string;
+  product_name: string;
+  specification: string;
+  full_description: string;
+}
+
+export interface CBAMSpecificationsResponse {
+  category_id: UUID;
+  category_name: string;
+  product_name: string;
+  specifications: CBAMSpecificationOption[];
+}
+
+export interface CBAMCNCodeDetail {
+  id: UUID;
+  category_id: UUID;
+  category_name: string | null;
+  category_slug: string | null;
+  product_name: string;
+  specification: string;
+  cn_code: string;
+  full_description: string;
+  is_active: boolean;
+}
+
+export interface CBAMCountryOption {
+  code: string; // ISO 3166-1 alpha-2 uppercase, e.g. "IN"
+  name: string; // Official CBAM English country name, e.g. "India"
+}
+
+export interface CBAMCountriesResponse {
+  total: number;
+  countries: CBAMCountryOption[];
+}
+
+export interface CBAMFuelProfileOption {
+  id: UUID;
+  net_cv_gj_per_tonne: number | null;
+  net_cv_kwh_per_tonne: number | null;
+  net_cv_kwh_per_litre: number | null;
+  gross_cv_gj_per_tonne: number | null;
+  gross_cv_kwh_per_tonne: number | null;
+  gross_cv_kwh_per_litre: number | null;
+  density_kg_per_metre_cube: number | null;
+  density_litres_per_tonne: number | null;
+  density_kg_per_litre: number | null;
+  density_tonne_per_litre: number | null;
+}
+
+export interface CBAMFuelDetailOption {
+  id: UUID;
+  name: string;
+  slug: string | null;
+  category_id: UUID | null;
+  category_name: string | null;
+  type: string | null;
+  factor_type: string | null;
+  description: string | null;
+  renewable: boolean | null;
+}
+
+export interface CBAMIPCCFuelOption {
+  id: UUID;
+  fuel_id: UUID;
+  fuel_name: string;
+  unit_id: UUID;
+  unit_name: string;
+  unit_symbol: string;
+  kg_co2e: number;
+  kg_co2e_of_co2: number | null;
+  default_ef_tco2_per_unit: number;
+  fuel_details: CBAMFuelDetailOption | null;
+  fuel_profile: CBAMFuelProfileOption | null;
+}
+
+// ---- Installation DTOs ----
+export interface CBAMInstallationGoodInput {
+  slot_number: number;          // integer 1..10
+  category_id: UUID;
+  production_routes?: string[]; // 0..6 items, non-blank, unique (case-insensitive)
+}
+
+export interface CBAMInstallationGoodResponse {
+  id: UUID;
+  installation_id: UUID;
+  slot_number: number;
+  category_id: UUID;
+  category_name: string | null;
+  category_slug: string | null;
+  production_routes: string[];
+}
+
+export interface CBAMProductionProcessInput {
+  process_id: string;                  // "P1".."P10"
+  name: string;                        // 1..255 chars, unique across processes
+  target_category_id: UUID;            // must be in installation goods if goods non-empty
+  boundary_mode?: CBAMBoundaryMode;    // default "DIRECT"
+  included_precursor_ids?: UUID[];     // [] if DIRECT; 1..6 unique UUIDs if BUBBLE
+}
+
+export interface CBAMProductionProcessResponse {
+  id: UUID;
+  installation_id: UUID;
+  process_id: string;
+  name: string;
+  target_category_id: UUID;
+  target_category_name: string | null;
+  target_category_slug: string | null;
+  boundary_mode: CBAMBoundaryMode;
+  included_precursor_ids: UUID[];
+}
+
+export interface CBAMPurchasedPrecursorInput {
+  precursor_id: string;         // "PP1".."PP20"
+  name: string;                 // 1..255 chars
+  category_id: UUID;
+  country_code: string;         // 2-letter ISO alpha-2 e.g. "IN"
+  production_routes?: string[]; // 0..5 items, non-blank, unique (case-insensitive)
+}
+
+export interface CBAMPurchasedPrecursorResponse {
+  id: UUID;
+  installation_id: UUID;
+  precursor_id: string;
+  name: string;
+  category_id: UUID;
+  category_name: string | null;
+  category_slug: string | null;
+  country_code: string;
+  country_name: string | null;
+  production_routes: string[];
+}
+
+export interface CBAMInstallationCreate {
+  start_date: ISODate;
+  end_date: ISODate;                     // >= start_date
+  reporting_period_id?: UUID | null;
+
+  installation_name_english: string;     // 1..255 chars
+  installation_name_local?: string | null;
+  street_number: string;                 // 1..255 chars
+  economic_activity?: string | null;
+  post_code: string;                     // 1..50 chars
+  po_box?: string | null;
+  city: string;                          // 1..100 chars
+  country: string;                       // ISO alpha-2 ("IN") or official name ("India")
+  unlocode: string;                      // 5..20 chars matching ^[A-Z]{2}\s?[A-Z0-9]{3}$
+  latitude: number;                      // -90..90
+  longitude: number;                     // -180..180
+
+  authorized_rep_name?: string | null;
+  authorized_rep_email?: string | null;  // valid email or empty/null
+  authorized_rep_telephone?: string | null;
+
+  verifier_company_name?: string | null;
+  verifier_street_number?: string | null;
+  verifier_city?: string | null;
+  verifier_post_code?: string | null;
+  verifier_country?: string | null;      // ISO alpha-2 or official name if non-empty
+  verifier_rep_name?: string | null;
+  verifier_rep_email?: string | null;    // valid email or empty/null
+  verifier_rep_telephone?: string | null;
+  verifier_rep_fax?: string | null;
+  verifier_accreditation_member_state?: string | null;
+  verifier_accreditation_body?: string | null;
+  verifier_accreditation_number?: string | null;
+
+  goods?: CBAMInstallationGoodInput[];                // 0..10 items
+  processes?: CBAMProductionProcessInput[];           // 0..10 items
+  purchased_precursors?: CBAMPurchasedPrecursorInput[]; // 0..20 items
+}
+
+// All fields optional on PUT. Child arrays (goods, processes, purchased_precursors) perform
+// full collection replacement ONLY when included as a non-null array; omit or null leaves them unchanged.
+export type CBAMInstallationUpdate = Partial<CBAMInstallationCreate>;
+
+export interface CBAMInstallationResponse {
+  id: UUID;
+  tenant_id: UUID;
+  reporting_period_id: UUID | null;
+  start_date: ISODate;
+  end_date: ISODate;
+
+  installation_name_english: string;
+  installation_name_local: string | null;
+  street_number: string;
+  economic_activity: string | null;
+  post_code: string;
+  po_box: string | null;
+  city: string;
+  country: string;                       // Always normalized English name e.g. "India"
+  unlocode: string;                      // Uppercase e.g. "IN NSA"
+  latitude: number;
+  longitude: number;
+
+  authorized_rep_name: string | null;
+  authorized_rep_email: string | null;
+  authorized_rep_telephone: string | null;
+
+  verifier_company_name: string | null;
+  verifier_street_number: string | null;
+  verifier_city: string | null;
+  verifier_post_code: string | null;
+  verifier_country: string | null;
+  verifier_rep_name: string | null;
+  verifier_rep_email: string | null;
+  verifier_rep_telephone: string | null;
+  verifier_rep_fax: string | null;
+  verifier_accreditation_member_state: string | null;
+  verifier_accreditation_body: string | null;
+  verifier_accreditation_number: string | null;
+
+  is_active: boolean;
+  goods: CBAMInstallationGoodResponse[];
+  processes: CBAMProductionProcessResponse[];
+  purchased_precursors: CBAMPurchasedPrecursorResponse[];
+}
+
+// ---- Source Stream DTOs ----
+export interface CBAMSourceStreamCreate {
+  slot_number?: number | null;           // integer 1..75 (optional: auto-assigns lowest free slot)
+  method: CBAMStreamMethod;              // "Combustion" | "Mass Balance"
+  name: string;                          // 1..255 chars
+  activity_data: number | string;        // non-zero finite; MUST be > 0 for Combustion
+  activity_unit?: CBAMActivityUnit;      // default "t" ("t" | "1000Nm3")
+  biomass_fraction?: number | string;    // 0..100, default 0
+
+  // Combustion fields
+  ipcc_fuel_id?: UUID | null;
+  ncv?: number | string | null;          // >= 0, GJ/unit
+  emission_factor?: number | string | null; // >= 0
+  emission_factor_unit?: CBAMEmissionFactorUnit | null;
+  oxidation_factor?: number | string;    // 0..100, default 100
+
+  // Mass Balance field
+  carbon_content?: number | string | null; // >= 0, tC/unit (required for Mass Balance)
+}
+
+// Explicit null clears nullable fields (ipcc_fuel_id, ncv, emission_factor, emission_factor_unit, carbon_content)
+export type CBAMSourceStreamUpdate = Partial<CBAMSourceStreamCreate>;
+
+export type CBAMSourceStreamCalculatePreviewRequest = CBAMSourceStreamCreate;
+
+export interface CBAMSourceStreamCalculatePreviewResponse {
+  method: CBAMStreamMethod;
+  fossil_co2_emissions: number;
+  biomass_co2_emissions: number;
+  energy_content_fossil_tj: number | null;
+  energy_content_bio_tj: number | null;
+  ncv_applied: number | null;
+  emission_factor_applied: number | null;
+  emission_factor_unit_applied: CBAMEmissionFactorUnit | null;
+  oxidation_factor_applied: number | null;
+  carbon_content_applied: number | null;
+}
+
+export interface CBAMSourceStreamResponse {
+  id: UUID;
+  installation_id: UUID;
+  slot_number: number;                   // 1..75
+  method: CBAMStreamMethod;
+  name: string;
+  activity_data: number;
+  activity_unit: CBAMActivityUnit;
+  biomass_fraction: number;
+  ipcc_fuel_id: UUID | null;
+  ncv: number | null;
+  emission_factor: number | null;
+  emission_factor_unit: CBAMEmissionFactorUnit | null;
+  oxidation_factor: number;
+  carbon_content: number | null;
+  fossil_co2_emissions: number;
+  biomass_co2_emissions: number;
+  energy_content_fossil_tj: number | null;
+  energy_content_bio_tj: number | null;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  ipcc_fuel_name: string | null;
+}
+
+export interface CBAMSourceStreamsBulkCreate {
+  streams: CBAMSourceStreamCreate[];     // 1..75 items, unique explicit slot_numbers
+}
+
+export interface CBAMInstallationEmissionsSummary {
+  installation_id: UUID;
+  total_fossil_co2_emissions: number;
+  total_biomass_co2_emissions: number;
+  total_direct_co2_emissions: number;
+  total_fossil_energy_tj: number;
+  total_bio_energy_tj: number;
+  stream_count: number;
+  combustion_stream_count: number;
+  mass_balance_stream_count: number;
+}
+
+
+================================================================================
+4. COMPLETE ENDPOINT REFERENCE (ALL 25 CBAM ENDPOINTS)
+================================================================================
+
+--------------------------------------------------------------------------------
+4A. MASTER CATALOG & REFERENCE ENDPOINTS (/api/v1/tenant/cbam/catalog/*)
+--------------------------------------------------------------------------------
+RBAC Required for ALL 9 Catalog Endpoints: READ on "cbam"
+(TENANT_OWNER, TENANT_ADMIN, ESG_TEAM, AUDITOR allowed; FACILITY_HEAD -> 403)
+
+--------------------------------------------------------------------------------
+[1] GET /api/v1/tenant/cbam/catalog/categories
+--------------------------------------------------------------------------------
+Purpose: List all active CBAM Aggregated Goods Categories (Dropdown 1).
+Query Parameters:
+  - sector (optional): CBAMSector ("iron_and_steel")
+
+Success Response (200 OK):
+  data: CBAMCategorySummary[]
+  Example:
+  {
+    "success": true,
+    "status_code": 200,
+    "message": "CBAM categories fetched successfully",
+    "data": [
+      {
+        "id": "206b3598-0559-44fb-9b5d-1ab1afdac838",
+        "name": "Crude steel",
+        "slug": "crude-steel",
+        "sector": "iron_and_steel",
+        "goods_nature": "complex",
+        "covered_gases": ["CO2"],
+        "direct_emissions_applicable": true,
+        "indirect_emissions_applicable": true,
+        "production_unit": "tonne",
+        "production_routes": [
+          "Basic oxygen steelmaking",
+          "Electric arc furnace",
+          "Other production routes",
+          "Unknown production routes"
+        ],
+        "requires_precursors": true,
+        "possible_precursor_ids": ["..."],
+        "description": "...",
+        "is_active": true
+      }
+    ],
+    "error": null,
+    "method": "GET",
+    "path": "/api/v1/tenant/cbam/catalog/categories",
+    "timestamp": "2026-12-07T04:00:00Z"
+  }
+
+Possible Errors:
+  - 401 AUTH_REQUIRED / AUTH_INVALID_CREDENTIALS / AUTH_TOKEN_EXPIRED / AUTH_SESSION_REVOKED
+  - 403 AUTH_PERMISSION_DENIED (if user lacks READ on "cbam" or tenant inactive)
+  - 422 VALIDATION_ERROR (invalid sector query enum)
+
+--------------------------------------------------------------------------------
+[2] GET /api/v1/tenant/cbam/catalog/categories/{category_id}
+--------------------------------------------------------------------------------
+Purpose: Get single category details including hydrated possible_precursors array.
+Path Parameters:
+  - category_id (UUID, required)
+
+Success Response (200 OK):
+  data: CBAMCategoryDetailResponse (includes possible_precursors: CBAMCategorySummary[])
+
+Possible Errors:
+  - 401, 403
+  - 404 CBAM_CATEGORY_NOT_FOUND
+  - 422 VALIDATION_ERROR (malformed UUID)
+
+--------------------------------------------------------------------------------
+[3] GET /api/v1/tenant/cbam/catalog/categories/{category_id}/routes
+--------------------------------------------------------------------------------
+Purpose: Get official CBAM production routes for a category.
+Path Parameters:
+  - category_id (UUID, required)
+
+Success Response (200 OK):
+  data: CBAMProductionRoutesResponse
+  Example:
+  {
+    "category_id": "206b3598-0559-44fb-9b5d-1ab1afdac838",
+    "category_name": "Crude steel",
+    "production_routes": ["Basic oxygen steelmaking", "Electric arc furnace"]
+  }
+
+Possible Errors: 401, 403, 404 CBAM_CATEGORY_NOT_FOUND, 422 VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[4] GET /api/v1/tenant/cbam/catalog/categories/{category_id}/product-names
+--------------------------------------------------------------------------------
+Purpose: Cascading Dropdown 2 — distinct product names mapped to this category.
+Path Parameters:
+  - category_id (UUID, required)
+
+Success Response (200 OK):
+  data: CBAMProductNamesResponse
+  Example:
+  {
+    "category_id": "...",
+    "category_name": "Iron or steel products",
+    "product_names": ["Hot rolled coils", "Cold rolled sheets"]
+  }
+
+Possible Errors: 401, 403, 404 CBAM_CATEGORY_NOT_FOUND, 422 VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[5] GET /api/v1/tenant/cbam/catalog/categories/{category_id}/specifications
+--------------------------------------------------------------------------------
+Purpose: Cascading Dropdown 3 — specifications & CN codes for selected product_name.
+Path Parameters:
+  - category_id (UUID, required)
+Query Parameters:
+  - product_name (string, REQUIRED)
+
+Success Response (200 OK):
+  data: CBAMSpecificationsResponse
+
+Possible Errors: 401, 403, 404 CBAM_CATEGORY_NOT_FOUND, 422 VALIDATION_ERROR (missing product_name)
+
+--------------------------------------------------------------------------------
+[6] GET /api/v1/tenant/cbam/catalog/cn-codes
+--------------------------------------------------------------------------------
+Purpose: Search/list Combined Nomenclature (CN) codes.
+Query Parameters:
+  - category_id (UUID, optional)
+  - search (string, optional — searches CN code or description)
+  - limit (int, optional, default=100, min=1, max=500)
+  - offset (int, optional, default=0, min=0)
+
+Success Response (200 OK):
+  data: CBAMCNCodeDetail[]
+
+Possible Errors: 401, 403, 422 VALIDATION_ERROR (limit/offset/UUID out of range)
+
+--------------------------------------------------------------------------------
+[7] GET /api/v1/tenant/cbam/catalog/cn-codes/{cn_code}
+--------------------------------------------------------------------------------
+Purpose: Fetch a single CN code record by code string.
+Path Parameters:
+  - cn_code (string, required)
+
+Success Response (200 OK):
+  data: CBAMCNCodeDetail
+
+Possible Errors: 401, 403, 404 CBAM_CN_CODE_NOT_FOUND
+
+--------------------------------------------------------------------------------
+[8] GET /api/v1/tenant/cbam/catalog/countries
+--------------------------------------------------------------------------------
+Purpose: Return official 266 ISO 3166-1 countries from template c_CodeLists.
+Query Parameters:
+  - search (string, optional — filters by ISO code or country name)
+
+Success Response (200 OK):
+  data: CBAMCountriesResponse
+  Example:
+  {
+    "total": 1,
+    "countries": [
+      { "code": "IN", "name": "India" }
+    ]
+  }
+
+Possible Errors: 401, 403
+
+--------------------------------------------------------------------------------
+[9] GET /api/v1/tenant/cbam/catalog/ipcc-fuels
+--------------------------------------------------------------------------------
+Purpose: Fetch standard IPCC Fuel Emission Factors + NCV/density fuel profiles for
+         combustion fallback dropdowns.
+Query Parameters:
+  - search (string, optional)
+
+Success Response (200 OK):
+  data: CBAMIPCCFuelOption[]
+  Example item:
+  {
+    "id": "...",
+    "fuel_id": "...",
+    "fuel_name": "Crude oil",
+    "unit_id": "...",
+    "unit_name": "Gigajoules",
+    "unit_symbol": "GJ",
+    "kg_co2e": 73.3,
+    "kg_co2e_of_co2": 73.3,
+    "default_ef_tco2_per_unit": 73.3,
+    "fuel_details": {
+      "id": "...",
+      "name": "Crude oil",
+      "slug": "crude-oil",
+      "category_id": "...",
+      "category_name": "Liquid fuels",
+      "type": "...",
+      "factor_type": "...",
+      "description": null,
+      "renewable": false
+    },
+    "fuel_profile": {
+      "id": "...",
+      "net_cv_gj_per_tonne": 42.3,
+      "net_cv_kwh_per_tonne": 11750.0,
+      "net_cv_kwh_per_litre": null,
+      "gross_cv_gj_per_tonne": null,
+      "gross_cv_kwh_per_tonne": null,
+      "gross_cv_kwh_per_litre": null,
+      "density_kg_per_metre_cube": null,
+      "density_litres_per_tonne": null,
+      "density_kg_per_litre": null,
+      "density_tonne_per_litre": null
+    }
+  }
+
+Possible Errors: 401, 403
+
+
+--------------------------------------------------------------------------------
+4B. INSTALLATION SETUP, LIFECYCLE & EXPORT (/api/v1/tenant/cbam/installation*)
+--------------------------------------------------------------------------------
+
+--------------------------------------------------------------------------------
+[10] GET /api/v1/tenant/cbam/installation
+--------------------------------------------------------------------------------
+RBAC Required: READ on "cbam"
+Purpose: Get the tenant's currently active CBAM Installation (or data: null if none exists).
+Response (200 OK):
+  data: CBAMInstallationResponse | null
+
+Possible Errors: 401, 403
+
+--------------------------------------------------------------------------------
+[11] GET /api/v1/tenant/cbam/installation/list   [NEW IN HARDENING]
+--------------------------------------------------------------------------------
+RBAC Required: READ on "cbam"
+Purpose: List ALL non-deleted CBAM Installations for the tenant (multi-period / multi-plant
+         support), ordered by active status / reporting period start_date.
+Response (200 OK):
+  data: CBAMInstallationResponse[]
+
+Possible Errors: 401, 403
+
+--------------------------------------------------------------------------------
+[12] GET /api/v1/tenant/cbam/installation/{installation_id}
+--------------------------------------------------------------------------------
+RBAC Required: READ on "cbam"
+Path Parameters: installation_id (UUID, required)
+Response (200 OK):
+  data: CBAMInstallationResponse
+
+Possible Errors: 401, 403, 404 CBAM_INSTALLATION_NOT_FOUND, 422 VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[13] POST /api/v1/tenant/cbam/installation
+--------------------------------------------------------------------------------
+RBAC Required: WRITE on "cbam" (TENANT_OWNER, TENANT_ADMIN, ESG_TEAM)
+Behavior Notes:
+  - Automatically marks all previous installations for this tenant is_active = false,
+    and sets the newly created installation is_active = true.
+  - Normalizes country ("IN" -> "India") and verifier_country.
+  - Normalizes unlocode ("in nsa" -> "IN NSA"), process_id ("p1" -> "P1"),
+    precursor_id ("pp1" -> "PP1"), and precursor country_code ("in" -> "IN").
+  - Logs AuditLogEventType.CBAM_INSTALLATION_CREATED & emits Notification.
+
+Request Body (CBAMInstallationCreate):
+  {
+    "start_date": "2025-01-01",
+    "end_date": "2025-12-31",
+    "reporting_period_id": "Optional-UUID-of-open-reporting-period",
+    "installation_name_english": "Mumbai EAF Plant",
+    "installation_name_local": "मुंबई प्लांट",
+    "street_number": "Plot 12, MIDC",
+    "economic_activity": "Manufacture of basic iron and steel",
+    "post_code": "400707",
+    "po_box": null,
+    "city": "Navi Mumbai",
+    "country": "IN",
+    "unlocode": "IN NSA",
+    "latitude": 18.95,
+    "longitude": 72.95,
+    "authorized_rep_name": "Jane Doe",
+    "authorized_rep_email": "jane@plant.com",
+    "authorized_rep_telephone": "+91-22-12345678",
+    "goods": [
+      {
+        "slot_number": 1,
+        "category_id": "206b3598-0559-44fb-9b5d-1ab1afdac838",
+        "production_routes": ["Electric arc furnace"]
+      },
+      {
+        "slot_number": 2,
+        "category_id": "dri-category-uuid",
+        "production_routes": ["Direct reduction"]
+      }
+    ],
+    "processes": [
+      {
+        "process_id": "P1",
+        "name": "EAF Steelmaking",
+        "target_category_id": "206b3598-0559-44fb-9b5d-1ab1afdac838",
+        "boundary_mode": "BUBBLE",
+        "included_precursor_ids": ["dri-category-uuid"]
+      }
+    ],
+    "purchased_precursors": [
+      {
+        "precursor_id": "PP1",
+        "name": "Imported Pig Iron",
+        "category_id": "pig-iron-category-uuid",
+        "country_code": "IN",
+        "production_routes": ["Blast furnace"]
+      }
+    ]
+  }
+
+Success Response (201 Created):
+  data: CBAMInstallationResponse
+
+Possible Errors:
+  - 401 AUTH_*
+  - 403 AUTH_PERMISSION_DENIED (AUDITOR / FACILITY_HEAD)
+  - 404 CBAM_CATEGORY_NOT_FOUND (any goods/process/precursor category UUID missing from DB)
+  - 422 VALIDATION_ERROR (Pydantic schema error: bad UNLOCODE, bad email, end_date < start_date,
+        DIRECT with precursors, BUBBLE without precursors, P1..P10 or PP1..PP20 out of range,
+        duplicate routes, >10 goods/processes, >20 precursors, >6 routes on goods, >5 routes on precursor)
+  - 422 CBAM_VALIDATION_ERROR (business rule error: invalid country/country_code, missing/locked/
+        archived reporting period, dates outside reporting period, duplicate process names/IDs/
+        precursor IDs/good slots, invalid route vs catalog, process target not in goods,
+        bubble precursor self-reference / not in goods / not allowed by category possible_precursor_ids)
+
+--------------------------------------------------------------------------------
+[14] PUT /api/v1/tenant/cbam/installation/{installation_id}
+--------------------------------------------------------------------------------
+RBAC Required: WRITE on "cbam"
+Path Parameters: installation_id (UUID, required)
+Request Body (CBAMInstallationUpdate — partial):
+  - Any subset of scalar fields or child collections (goods, processes, purchased_precursors).
+  - Sending explicit null for nullable scalar fields clears them:
+    {reporting_period_id, installation_name_local, economic_activity, po_box,
+     authorized_rep_name, authorized_rep_email, authorized_rep_telephone,
+     verifier_company_name, verifier_street_number, verifier_city, verifier_post_code,
+     verifier_country, verifier_rep_name, verifier_rep_email, verifier_rep_telephone,
+     verifier_rep_fax, verifier_accreditation_member_state,
+     verifier_accreditation_body, verifier_accreditation_number}.
+  - Sending goods / processes / purchased_precursors as an array REPLACES that entire child list.
+  - Omitting a child array (or passing null) preserves existing children, while cross-validation
+    still validates existing goods/processes against any updated fields!
+
+Success Response (200 OK):
+  data: CBAMInstallationResponse
+
+Possible Errors:
+  - 401, 403
+  - 404 CBAM_INSTALLATION_NOT_FOUND
+  - 404 CBAM_CATEGORY_NOT_FOUND
+  - 422 VALIDATION_ERROR
+  - 422 CBAM_VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[15] POST /api/v1/tenant/cbam/installation/{installation_id}/activate   [NEW IN HARDENING]
+--------------------------------------------------------------------------------
+RBAC Required: WRITE on "cbam"
+Path Parameters: installation_id (UUID, required)
+Request Body: None
+Behavior:
+  - Sets all other installations for tenant is_active = false, and target installation is_active = true.
+  - Logs AuditLogEventType.CBAM_INSTALLATION_ACTIVATED.
+
+Success Response (200 OK):
+  data: CBAMInstallationResponse (with is_active: true)
+
+Possible Errors:
+  - 401, 403
+  - 404 CBAM_INSTALLATION_NOT_FOUND
+  - 422 VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[16] DELETE /api/v1/tenant/cbam/installation/{installation_id}   [NEW IN HARDENING]
+--------------------------------------------------------------------------------
+RBAC Required: WRITE on "cbam"
+Path Parameters: installation_id (UUID, required)
+Behavior:
+  - Soft-deletes installation (sets is_active = false, is_deleted = true, deleted_at = UTC).
+  - Subsequent GET /installation returns null until another installation is created/activated.
+  - Subsequent GET/PUT/DELETE/export on that ID returns 404 CBAM_INSTALLATION_NOT_FOUND.
+  - Logs AuditLogEventType.CBAM_INSTALLATION_DELETED.
+
+Success Response (200 OK):
+  {
+    "success": true,
+    "status_code": 200,
+    "message": "CBAM installation deleted successfully",
+    "data": null,
+    "error": null, ...
+  }
+
+Possible Errors:
+  - 401, 403
+  - 404 CBAM_INSTALLATION_NOT_FOUND
+  - 422 VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[17] GET /api/v1/tenant/cbam/installation/{installation_id}/export-excel
+--------------------------------------------------------------------------------
+RBAC Required: READ on "cbam"
+Path Parameters: installation_id (UUID, required)
+Behavior:
+  - Loads official EU CBAM template, writes A_InstData + B_EmInst (up to 75 streams),
+    sets calcMode="auto" & fullCalcOnLoad=True, logs CBAM_INSTALLATION_EXPORTED audit event,
+    and streams .xlsx bytes.
+
+Success Response (200 OK — BINARY STREAM, NOT JSON):
+  Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  Content-Disposition: attachment; filename="CBAM_SEE_Communication_<tenant_slug>_<installation_id>.xlsx"
+  Access-Control-Expose-Headers: Content-Disposition
+  Body: Raw XLSX binary bytes
+
+Possible Error Responses (JSON APIResponse envelope!):
+  - 401, 403
+  - 404 CBAM_INSTALLATION_NOT_FOUND
+  - 422 VALIDATION_ERROR
+  - 500 CBAM_TEMPLATE_NOT_FOUND (structured JSON error if official template asset is missing on server)
+
+
+--------------------------------------------------------------------------------
+4C. SOURCE STREAMS & CALCULATION ENGINE (/api/v1/tenant/cbam/installation/{installation_id}/source-streams*)
+--------------------------------------------------------------------------------
+Slot Range: 1..75 (maps directly to Sheet B_EmInst Rows 17..91)
+
+--------------------------------------------------------------------------------
+[18] GET /api/v1/tenant/cbam/installation/{installation_id}/source-streams
+--------------------------------------------------------------------------------
+RBAC Required: READ on "cbam"
+Path Parameters: installation_id (UUID, required)
+Success Response (200 OK):
+  data: CBAMSourceStreamResponse[] (ordered by slot_number asc)
+
+Possible Errors: 401, 403, 404 CBAM_INSTALLATION_NOT_FOUND, 422 VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[19] POST /api/v1/tenant/cbam/installation/{installation_id}/source-streams
+--------------------------------------------------------------------------------
+RBAC Required: WRITE on "cbam"
+Path Parameters: installation_id (UUID, required)
+
+Request Body Example A — Combustion with IPCC Fuel Fallback (Recommended Flow):
+  {
+    "method": "Combustion",
+    "name": "Crude oil",
+    "activity_data": 100,
+    "activity_unit": "t",
+    "biomass_fraction": 0,
+    "ipcc_fuel_id": "ipcc-factor-uuid",
+    "oxidation_factor": 100
+  }
+  (Server resolves ncv=42.3, emission_factor=73.3, emission_factor_unit="tCO2/TJ" and persists them!)
+
+Request Body Example B — Combustion with Custom Parameters:
+  {
+    "slot_number": 5,
+    "method": "Combustion",
+    "name": "Heavy fuel oil",
+    "activity_data": 252000,
+    "activity_unit": "t",
+    "biomass_fraction": 0,
+    "ncv": 45,
+    "emission_factor": 73,
+    "emission_factor_unit": "tCO2/TJ",
+    "oxidation_factor": 100
+  }
+
+Request Body Example C — Mass Balance Input (+) or Product Output (-):
+  {
+    "method": "Mass Balance",
+    "name": "Crude steel output",
+    "activity_data": -1500.25,
+    "activity_unit": "t",
+    "biomass_fraction": 0,
+    "carbon_content": 0.0040,
+    "ncv": null
+  }
+
+Success Response (201 Created):
+  data: CBAMSourceStreamResponse
+  Example:
+  {
+    "id": "...",
+    "installation_id": "...",
+    "slot_number": 1,
+    "method": "Combustion",
+    "name": "Crude oil",
+    "activity_data": 100.0,
+    "activity_unit": "t",
+    "biomass_fraction": 0.0,
+    "ipcc_fuel_id": "ipcc-factor-uuid",
+    "ncv": 42.3,
+    "emission_factor": 73.3,
+    "emission_factor_unit": "tCO2/TJ",
+    "oxidation_factor": 100.0,
+    "carbon_content": null,
+    "fossil_co2_emissions": 310.059,
+    "biomass_co2_emissions": 0.0,
+    "energy_content_fossil_tj": 4.23,
+    "energy_content_bio_tj": 0.0,
+    "created_at": "2026-12-07T04:00:00Z",
+    "updated_at": "2026-12-07T04:00:00Z",
+    "ipcc_fuel_name": "Crude oil"
+  }
+
+Possible Errors:
+  - 401, 403
+  - 404 CBAM_INSTALLATION_NOT_FOUND
+  - 404 CBAM_IPCC_FUEL_NOT_FOUND (ipcc_fuel_id not found or deleted)
+  - 409 CBAM_SLOT_CONFLICT (explicit slot_number already occupied by an active stream)
+  - 422 CBAM_SLOT_CAPACITY_EXCEEDED (75 slots already occupied when auto-assigning)
+  - 422 VALIDATION_ERROR (zero/negative Combustion AD, incompatible unit pair, missing carbon_content,
+        slot_number outside 1..75, biomass_fraction/oxidation_factor outside 0..100, etc.)
+  - 422 CBAM_VALIDATION_ERROR (e.g., IPCC factor requires FuelProfile NCV or density not present)
+
+--------------------------------------------------------------------------------
+[20] POST /api/v1/tenant/cbam/installation/{installation_id}/source-streams/bulk
+--------------------------------------------------------------------------------
+RBAC Required: WRITE on "cbam"
+Purpose: Atomically soft-delete all existing active streams on the installation and save the
+         submitted list of 1..75 streams.
+Request Body (CBAMSourceStreamsBulkCreate):
+  {
+    "streams": [ <CBAMSourceStreamCreate>, ... ]  // 1..75 items
+  }
+Slot Assignment Behavior:
+  - Any item with explicit slot_number claims that slot first.
+  - Items with slot_number=null/omitted automatically receive the lowest remaining free slots
+    from 1..75 without colliding with explicit slots.
+
+Success Response (201 Created):
+  data: CBAMSourceStreamResponse[]
+
+Possible Errors:
+  - 401, 403
+  - 404 CBAM_INSTALLATION_NOT_FOUND, 404 CBAM_IPCC_FUEL_NOT_FOUND
+  - 409 CBAM_SLOT_CONFLICT
+  - 422 CBAM_SLOT_CAPACITY_EXCEEDED (>75 items)
+  - 422 VALIDATION_ERROR (0 items, >75 items, duplicate explicit slot_numbers in payload, item errors)
+  - 422 CBAM_VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[21] POST /api/v1/tenant/cbam/installation/{installation_id}/source-streams/calculate-preview
+--------------------------------------------------------------------------------
+RBAC Required: READ on "cbam"
+Purpose: Dry-run live calculation (exact same Decimal + IPCC engine as create/update) without
+         reading or writing installation DB rows. Ideal for real-time form preview!
+Request Body: CBAMSourceStreamCalculatePreviewRequest (identical fields to CBAMSourceStreamCreate)
+Success Response (200 OK):
+  data: CBAMSourceStreamCalculatePreviewResponse
+  Example:
+  {
+    "method": "Combustion",
+    "fossil_co2_emissions": 310.059,
+    "biomass_co2_emissions": 0.0,
+    "energy_content_fossil_tj": 4.23,
+    "energy_content_bio_tj": 0.0,
+    "ncv_applied": 42.3,
+    "emission_factor_applied": 73.3,
+    "emission_factor_unit_applied": "tCO2/TJ",
+    "oxidation_factor_applied": 100.0,
+    "carbon_content_applied": null
+  }
+
+Possible Errors:
+  - 401, 403
+  - 404 CBAM_IPCC_FUEL_NOT_FOUND
+  - 422 VALIDATION_ERROR
+  - 422 CBAM_VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[22] GET /api/v1/tenant/cbam/installation/{installation_id}/source-streams/summary
+--------------------------------------------------------------------------------
+RBAC Required: READ on "cbam"
+Purpose: SQL-aggregated installation totals across all non-deleted source streams.
+Success Response (200 OK):
+  data: CBAMInstallationEmissionsSummary
+  Example:
+  {
+    "installation_id": "...",
+    "total_fossil_co2_emissions": 823680.9,
+    "total_biomass_co2_emissions": 0.0,
+    "total_direct_co2_emissions": 823680.9,
+    "total_fossil_energy_tj": 11340.0,
+    "total_bio_energy_tj": 0.0,
+    "stream_count": 3,
+    "combustion_stream_count": 2,
+    "mass_balance_stream_count": 1
+  }
+
+Possible Errors: 401, 403, 404 CBAM_INSTALLATION_NOT_FOUND, 422 VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[23] GET /api/v1/tenant/cbam/installation/{installation_id}/source-streams/{stream_id}
+--------------------------------------------------------------------------------
+RBAC Required: READ on "cbam"
+Success Response (200 OK):
+  data: CBAMSourceStreamResponse
+
+Possible Errors:
+  - 401, 403
+  - 404 CBAM_INSTALLATION_NOT_FOUND
+  - 404 CBAM_SOURCE_STREAM_NOT_FOUND
+  - 422 VALIDATION_ERROR
+
+--------------------------------------------------------------------------------
+[24] PUT /api/v1/tenant/cbam/installation/{installation_id}/source-streams/{stream_id}
+--------------------------------------------------------------------------------
+RBAC Required: WRITE on "cbam"
+Request Body: CBAMSourceStreamUpdate (any partial subset of fields).
+CRITICAL UPDATE BEHAVIOR:
+  - Fields in {ipcc_fuel_id, ncv, emission_factor, emission_factor_unit, carbon_content} are
+    explicitly cleared to NULL in DB if passed as `"field": null`.
+  - If user switches to a different ipcc_fuel_id OR clears custom values so IPCC resolves again,
+    include: "ncv": null, "emission_factor": null, "emission_factor_unit": null.
+  - Re-validates combined post-patch stream state (e.g., unit compatibility & positive Combustion
+    activity_data) and recalculates all emission/energy outputs.
+
+Success Response (200 OK):
+  data: CBAMSourceStreamResponse
+
+Possible Errors:
+  - 401, 403
+  - 404 CBAM_INSTALLATION_NOT_FOUND
+  - 404 CBAM_SOURCE_STREAM_NOT_FOUND
+  - 404 CBAM_IPCC_FUEL_NOT_FOUND
+  - 409 CBAM_SLOT_CONFLICT (new slot_number collides with another active stream)
+  - 422 VALIDATION_ERROR (e.g., negative activity_data when final method == Combustion)
+  - 422 CBAM_VALIDATION_ERROR (post-merge methodology inconsistency, missing EF/CC/NCV, bad units)
+
+--------------------------------------------------------------------------------
+[25] DELETE /api/v1/tenant/cbam/installation/{installation_id}/source-streams/{stream_id}
+--------------------------------------------------------------------------------
+RBAC Required: WRITE on "cbam"
+Behavior: Soft-deletes the source stream (frees its slot_number for future streams), emits
+          audit log CBAM_SOURCE_STREAM_DELETED and notification.
+Success Response (200 OK):
+  data: null, message: "CBAM source stream deleted successfully"
+
+Possible Errors:
+  - 401, 403
+  - 404 CBAM_INSTALLATION_NOT_FOUND
+  - 404 CBAM_SOURCE_STREAM_NOT_FOUND
+  - 422 VALIDATION_ERROR
+
+
+================================================================================
+5. COMPLETE ERROR CATALOG & VALIDATION PAYLOAD FORMAT
+================================================================================
+
+All error_code values that can be returned in error.error_code by CBAM endpoints:
+
+HTTP  error_code                    When Raised
+----  ---------------------------   ---------------------------------------------------------------
+401   AUTH_REQUIRED                 Missing/invalid Authorization Bearer header
+401   AUTH_INVALID_CREDENTIALS      Malformed/invalid JWT signature or inactive/unverified user
+401   AUTH_TOKEN_EXPIRED            JWT exp claim expired (frontend should refresh token / re-login)
+401   AUTH_SESSION_REVOKED          UserAuthSession was revoked/logged out
+403   AUTH_PERMISSION_DENIED        User lacks READ or WRITE on "cbam" OR tenant.is_active is false
+404   TENANT_NOT_FOUND              User's tenant record missing
+404   CBAM_CATEGORY_NOT_FOUND       Unknown or inactive/deleted CBAM goods category UUID
+404   CBAM_CN_CODE_NOT_FOUND        Unknown CN code string on /catalog/cn-codes/{cn_code}
+404   CBAM_INSTALLATION_NOT_FOUND   Installation ID does not exist for this tenant (or is deleted)
+404   CBAM_SOURCE_STREAM_NOT_FOUND  Source stream ID does not exist for installation (or is deleted)
+404   CBAM_IPCC_FUEL_NOT_FOUND      IPCCFuelEmissionFactor UUID not found or deleted
+409   CBAM_SLOT_CONFLICT            slot_number (1..75) already used by another active source stream
+422   VALIDATION_ERROR              FastAPI/Pydantic schema validation error (see error.validation[])
+422   CBAM_VALIDATION_ERROR         Domain validation failure (country, period, routes, bubble graph,
+                                    IPCC unit/NCV conversion, post-update method consistency)
+422   CBAM_SLOT_CAPACITY_EXCEEDED   All 75 B_EmInst slots occupied or >75 streams passed in /bulk
+500   CBAM_TEMPLATE_NOT_FOUND       Server-side EU CBAM Excel template missing during export
+500   INTERNAL_SERVER_ERROR         Unexpected unhandled exception
+
+Example 422 VALIDATION_ERROR Response:
+  {
+    "success": false,
+    "status_code": 422,
+    "message": "Request validation failed",
+    "data": null,
+    "error": {
+      "error_code": "VALIDATION_ERROR",
+      "detail": "Invalid request payload",
+      "validation": [
+        {
+          "location": "body.unlocode",
+          "location_parts": ["body", "unlocode"],
+          "position": null,
+          "message": "Value error, unlocode must be a valid 5-character UN/LOCODE (e.g. 'IN NSA' or 'INNSA').",
+          "type": "value_error",
+          "expected": null,
+          "context": { "error": "..." }
+        }
+      ]
+    },
+    "method": "POST",
+    "path": "/api/v1/tenant/cbam/installation",
+    "timestamp": "2026-12-07T04:00:00Z"
+  }
+
+Example 422 CBAM_VALIDATION_ERROR Response:
+  {
+    "success": false,
+    "status_code": 422,
+    "message": "Invalid country 'Atlantis'. Must match an official CBAM country name or ISO alpha-2 code.",
+    "data": null,
+    "error": {
+      "error_code": "CBAM_VALIDATION_ERROR",
+      "detail": "Invalid country 'Atlantis'. Must match an official CBAM country name or ISO alpha-2 code.",
+      "validation": null
+    },
+    "method": "POST",
+    "path": "/api/v1/tenant/cbam/installation",
+    "timestamp": "2026-12-07T04:00:00Z"
+  }
+
+
+================================================================================
+6. PRODUCTION FRONTEND IMPLEMENTATION PLAYBOOK (STATE, FORMS, UX & GOTCHAS)
+================================================================================
+
+6.1 RBAC UI Gating
+------------------
+Read the user's effective permissions manifest (FeatureKey "cbam"):
+  - "none" (e.g. FACILITY_HEAD): Hide CBAM navigation menu item and guard CBAM routes.
+  - "read" (e.g. AUDITOR): Render CBAM views in read-only mode; allow Catalog browsing,
+    Installation switching/viewing, Source Stream calculate-preview, Summary, and Excel Export;
+    disable/hide Create, Edit, Activate, Delete, and Bulk Save controls.
+  - "write" / "admin" (TENANT_OWNER, TENANT_ADMIN, ESG_TEAM): Full interactive access.
+
+6.2 Multi-Installation Management UI
+------------------------------------
+1. Load GET /installation/list on CBAM workspace mount (instead of relying solely on
+   GET /installation) so users with multiple facilities or multiple reporting years can:
+     - See which installation has is_active === true.
+     - Switch active installation via POST /installation/{id}/activate (re-fetch /list or update
+       state and navigate source streams / exports to the chosen installation_id).
+     - Delete an installation via DELETE /installation/{id} with confirmation modal (if it was
+       active, offer activating another installation from /list or creating a new one).
+2. Creating a new installation (POST /installation) automatically activates it and deactivates
+   previous ones — refresh GET /installation/list immediately after creation.
+
+6.3 Installation Form UX & Client-Side Validation Rules
+-------------------------------------------------------
+1. Country Pickers (country, verifier_country, purchased_precursors[].country_code):
+   - Populate options once from GET /catalog/countries (266 entries).
+   - Store option value as c.name (for country / verifier_country) or c.code (for precursor
+     country_code). Notice API always returns normalized English country name (e.g. "India").
+   - Ensure prefilling an edit form when installation.country === "India" matches the dropdown!
+2. Reporting Period Selector (optional):
+   - Populate from tenant reporting periods where period_status !== "locked" && !== "archived".
+   - If a reporting_period_id is selected, constrain or auto-fill start_date / end_date to fall
+     within [period_start, period_end]. Show clear inline error if dates fall outside bounds.
+   - To unlink a reporting period in Edit mode, explicitly send reporting_period_id: null.
+3. UN/LOCODE Input:
+   - Auto-uppercase input; validate against /^[A-Z]{2}\s?[A-Z0-9]{3}$/ (5 chars + optional space).
+4. Emails (authorized_rep_email, verifier_rep_email):
+   - Send null (not invalid partial text) when cleared; blank string "" is converted to null.
+5. Goods (G1..G10), Processes (P1..P10), & Purchased Precursors (PP1..PP20):
+   - Produced Goods: Assign sequential unique slot_number 1..10; allow 0..6 routes sourced strictly
+     from category.production_routes (fetched via /catalog/categories or /categories/{id}/routes).
+   - Processes:
+       * Auto-assign or constrain process_id to P1..P10, unique ID and unique name.
+       * target_category_id dropdown MUST only list categories present in installation.goods!
+       * When boundary_mode === "DIRECT": lock/hide precursor multi-select and ALWAYS send
+         included_precursor_ids: [].
+       * When boundary_mode === "BUBBLE": require 1..6 selections filtered to categories that are
+         BOTH in installation.goods (excluding target_category_id) AND in target_category.possible_precursor_ids
+         (when possible_precursor_ids is non-empty).
+   - Purchased Precursors:
+       * Auto-assign or constrain precursor_id to PP1..PP20, unique.
+       * country_code must be a 2-letter code from /catalog/countries.
+       * Routes: 0..5 selections from the precursor category's production_routes.
+
+6.4 Source Streams Form, Live Preview & Editing Gotchas
+-------------------------------------------------------
+1. Debounced Live Preview:
+   - Call POST .../source-streams/calculate-preview on field changes (300ms debounce) whenever the
+     minimum required fields are valid.
+   - Render preview outputs directly from response:
+       fossil_co2_emissions, biomass_co2_emissions,
+       energy_content_fossil_tj, energy_content_bio_tj,
+       ncv_applied, emission_factor_applied, emission_factor_unit_applied.
+   - Note: Even when user picks an IPCC fuel without entering NCV or EF manually,
+     calculate-preview NOW returns ncv_applied, emission_factor_applied, and
+     emission_factor_unit_applied — display them cleanly as read-only "Resolved from IPCC"
+     badges or pre-filled helper values!
+
+2. Unit Compatibility Matrix (Enforce in Form UI Before Submit):
+   - If method === "Combustion":
+       * activity_data MUST be > 0 (block 0 and negative values).
+       * If activity_unit === "t"       -> allow emission_factor_unit in ["tCO2/TJ", "tCO2/t"].
+       * If activity_unit === "1000Nm3" -> allow emission_factor_unit in ["tCO2/TJ", "tCO2/1000Nm3"].
+       * When user selects ipcc_fuel_id, backend handles conversion automatically unless fuel lacks
+         needed profile NCV/density (surface error.message clearly on 422 CBAM_VALIDATION_ERROR).
+   - If method === "Mass Balance":
+       * Allow BOTH positive (inputs) and negative (outputs) non-zero numbers for activity_data!
+       * Require carbon_content >= 0 (in tC/unit).
+       * Clear/hide EF & oxidation_factor inputs; keep ncv optional.
+
+3. CRITICAL EDIT / PUT PAYLOAD RULE (Prevent Stale IPCC Cached Values!):
+   - When creating with ipcc_fuel_id only, the backend saves resolved ncv, emission_factor, and
+     emission_factor_unit into the stream record.
+   - Therefore, in Edit mode (PUT .../source-streams/{stream_id}):
+       * If user picks a NEW ipcc_fuel_id without overriding NCV/EF manually, explicitly send:
+         { "ipcc_fuel_id": newId, "ncv": null, "emission_factor": null, "emission_factor_unit": null }
+         so the backend clears the old fuel's resolved values and resolves fresh ones from newId!
+       * If user switches from IPCC mode to Custom EF mode, explicitly send { "ipcc_fuel_id": null, ... }.
+       * If user switches from Mass Balance to Combustion, send { "carbon_content": null, ... }.
+
+4. Bulk Save vs Single CRUD & Slot Handling:
+   - If user omits slot_number on POST, backend auto-assigns lowest unused slot 1..75.
+   - Handle 409 CBAM_SLOT_CONFLICT (refresh active streams / show slot taken prompt) and
+     422 CBAM_SLOT_CAPACITY_EXCEEDED (75 max slots reached).
+
+6.5 Excel Export Download Handling
+----------------------------------
+1. Call GET /api/v1/tenant/cbam/installation/{installation_id}/export-excel with
+   responseType: "blob" (or fetch response.blob()).
+2. Check Content-Type / response status BEFORE downloading:
+   - If !response.ok (or Content-Type includes "application/json"), parse the JSON text as
+     APIResponse<null> and display error.message (handles 403, 404 CBAM_INSTALLATION_NOT_FOUND,
+     500 CBAM_TEMPLATE_NOT_FOUND).
+3. On 200 OK:
+   - Extract filename from Content-Disposition header (fallback: CBAM_SEE_Communication.xlsx).
+   - Backend already sets Access-Control-Expose-Headers: Content-Disposition.
+
+================================================================================
+END OF SPECIFICATION
+================================================================================
+
+
+================================================================================
+6. IRON & STEEL FULL TEMPLATE EXTENSIONS (PHASES 1-6)
+================================================================================
+
+All endpoints below are mounted under `/api/v1/tenant/cbam` and use the standard
+`APIResponse<T>` envelope (`{ success, status_code, message, data, error, ... }`).
+RBAC:
+  - READ endpoints require `FeatureKey.CBAM` read permission (`AUDITOR` allowed).
+  - WRITE endpoints (`POST`, `PUT`, `DELETE`) require `FeatureKey.CBAM` write permission
+    (`AUDITOR` receives `403 FORBIDDEN`).
+
+--------------------------------------------------------------------------------
+6A. PHASE 1: MASTER CATALOG EXTENSIONS
+--------------------------------------------------------------------------------
+[26] GET /api/v1/tenant/cbam/catalog/cn-codes?only_customs_declarable=true
+  - New optional query param `only_customs_declarable: bool = False`.
+  - When `true`, filters to 8-digit customs-declarable CN codes (`is_customs_declarable=True`,
+    478 codes across the 6 Iron & Steel categories) required by `Summary_Products`.
+  - Response item additions: `unspaced_cn_code` (e.g. `"72061000"`), `cn_level` (4|6|8),
+    `is_customs_declarable` (bool).
+
+[27] GET /api/v1/tenant/cbam/catalog/currencies
+  - Returns all 167 ISO 4217 currency objects (`{ code, name }`) from `c_CodeLists`.
+
+[28] GET /api/v1/tenant/cbam/catalog/constants
+  - Returns official regulatory constants (`ef_natural_gas_tco2_per_tj=56.1`,
+    `waste_gas_export_credit_factor=0.667`, `gwp_n2o=265.0`, CHP efficiencies),
+    template dropdown arrays (`data_quality_options`, `default_justification_options`,
+    `data_verification_options`, `electricity_ef_sources`, `precursor_source_options`,
+    `reducing_agent_options`, `carbon_price_types`, `rebate_types`,
+    `cems_gas_types`, `monitoring_approaches`).
+
+Category Response Additions (`GET /catalog/categories`):
+  - `qualifying_parameters_schema`: metadata array for Iron & Steel `Summary_Products`
+    fields (key, label, type, unit, min, max, options).
+  - `default_see_values`: optional category default SEE metadata.
+
+--------------------------------------------------------------------------------
+6B. PHASE 2: SHEET B PROCESS EMISSIONS, CEMS (1..10) & SHEET C BALANCE
+--------------------------------------------------------------------------------
+1) Sheet B Section (a) `Process emissions`:
+   - `CBAMSourceStreamCreate.method` now accepts `"Process emissions"`.
+   - New optional field `conversion_factor` (percentage `0..100`, default `100`, Col `P`
+     in `B_EmInst`). Formula: `total = AD * EF * (ConvF/100)`, split by `biomass_fraction`.
+
+2) Sheet B Section (c) CEMS Sources (`/installation/{installation_id}/cems-sources`):
+[29] GET    /installation/{installation_id}/cems-sources
+[30] POST   /installation/{installation_id}/cems-sources          (201 Created)
+[31] PUT    /installation/{installation_id}/cems-sources/{cems_id}
+[32] DELETE /installation/{installation_id}/cems-sources/{cems_id}
+[33] POST   /installation/{installation_id}/cems-sources/calculate-preview
+  - Slots: `1..10` (auto-assigned or explicit `slot_number`, maps to `B_EmInst` R113..R122).
+  - Request (`CBAMCEMSSourceCreate`):
+    {
+      "slot_number": 1,                       // optional 1..10
+      "name": "BOF Stack CEMS",
+      "ghg_type": "CO2",                      // "CO2" or "N2O" (GWP=265)
+      "biomass_fraction": 5.0,                // 0..100 (%)
+      "hourly_ghg_conc_g_per_nm3": 250.0,
+      "hours_operating": 4000.0,
+      "hourly_flue_gas_flow_1000nm3_per_h": 60.0
+    }
+  - Computed fields: `total_gas_mass_tonnes`, `fossil_emissions_tco2e`, `bio_emissions_tco2e`.
+  - Errors: `409 CBAM_CEMS_SLOT_CONFLICT`, `422 CBAM_CEMS_SLOT_CAPACITY_EXCEEDED`,
+    `404 CBAM_CEMS_SOURCE_NOT_FOUND`.
+
+3) Sheet C_Emissions&Energy (`/installation/{installation_id}/emissions-energy`):
+[34] GET /installation/{installation_id}/emissions-energy
+[35] PUT /installation/{installation_id}/emissions-energy
+[36] GET /installation/{installation_id}/emissions-energy/prefill-from-activities
+  - Request (`CBAMEmissionsEnergyUpdate`):
+    - Fuel balance (TJ): `manual_total_fuel_input_tj`, `direct_fuel_cbam_tj`,
+      `fuel_for_electricity_tj`, `direct_fuel_non_cbam_tj` (must not exceed total).
+    - GHG overrides (optional `tCO2e`): `manual_co2_tco2e`, `manual_biomass_tco2e`,
+      `manual_n2o_tco2e`, `total_indirect_emissions_tco2e`.
+    - QA dropdowns: `predominant_data_quality`, `default_values_justification` (REQUIRED if
+      `predominant_data_quality == "Mostly default values provided by the European Commission"`),
+      `quality_assurance`.
+  - Response also includes auto-aggregated Sheet B totals (`auto_co2_tco2e`,
+    `auto_n2o_tco2e`, `auto_biomass_tco2e`), `total_direct_emissions_tco2e`,
+    `total_indirect_emissions_tco2e`, `total_emissions_tco2e`, and `rest_fuel_tj`.
+
+--------------------------------------------------------------------------------
+6C. PHASE 3: SHEET D_PROCESSES & SHEET E_PURCHPREC
+--------------------------------------------------------------------------------
+1) Sheet D_Processes (`/installation/{installation_id}/processes-data`):
+[37] GET /installation/{installation_id}/processes-data
+[38] PUT /installation/{installation_id}/processes-data              (bulk P1..P10)
+[39] PUT /installation/{installation_id}/processes-data/{process_id} (e.g. "P1")
+  - Request (`CBAMProcessEmissionDataInput`):
+    {
+      "route_production_amounts": [{"route_name": "EAF", "amount_tonnes": 1000}],
+      "produced_for_market_tonnes": 950,
+      "consumed_in_other_processes": [{"target_process_id": "P2", "amount_tonnes": 0}],
+      "consumed_for_non_cbam_tonnes": 50,
+      "measurable_heat_applicable": true,
+      "waste_gases_applicable": false,
+      "directly_attributable_emissions_tco2e": 1200,
+      "heat_imported_tj": 10, "heat_imported_ef_tco2_per_tj": 55,
+      "heat_exported_tj": 0, "heat_exported_ef_tco2_per_tj": 0,
+      "waste_gas_imported_tj": 0, "waste_gas_exported_tj": 0,
+      "electricity_consumed_mwh": 200, "electricity_ef_tco2_per_mwh": 0.75,
+      "electricity_ef_source": "D.4.1",
+      "electricity_exported_mwh": 0, "electricity_exported_ef_tco2_per_mwh": 0
+    }
+  - Computed outputs: `total_production_tonnes`, `market_share_pct`, `control_balance_tonnes`,
+    `net_heat_emissions_tco2e`, `net_waste_gas_emissions_tco2e` (`wg_imp*56.1 - wg_exp*56.1*0.667`),
+    `electricity_exported_credit_tco2e`, `attributed_direct_emissions_tco2e`,
+    `attributed_indirect_emissions_tco2e`.
+  - Rejects self-allocation (`target_process_id == process_id`) or unconfigured `target_process_id`.
+
+2) Sheet E_PurchPrec (`/installation/{installation_id}/precursors-data`):
+[40] GET /installation/{installation_id}/precursors-data
+[41] PUT /installation/{installation_id}/precursors-data                (bulk PP1..PP20)
+[42] PUT /installation/{installation_id}/precursors-data/{precursor_id} (e.g. "PP1")
+  - Request (`CBAMPurchasedPrecursorDataInput`):
+    - `route_purchased_amounts`, `consumed_in_processes` (`target_process_id` must exist),
+      `consumed_other_tonnes`, `see_direct_tco2e_per_t`, `see_direct_source` ("Measured"|"Default"|"Other"),
+      `specific_electricity_mwh_per_t`, `elec_cons_source` ("Measured"|"Default"|"Other"),
+      `electricity_ef_tco2_per_mwh`, `electricity_ef_source`, `default_values_justification`
+      (REQUIRED unless both `see_direct_source` and `elec_cons_source` are `"Measured"`).
+  - Computed outputs: `total_purchased_tonnes`, `control_balance_tonnes`, `see_indirect_tco2e_per_t`.
+
+--------------------------------------------------------------------------------
+6D. PHASE 4: SHEET F_TOOLS (CHP & CARBON PRICE DUE)
+--------------------------------------------------------------------------------
+[43] GET  /installation/{installation_id}/tools
+[44] PUT  /installation/{installation_id}/tools/chp/{unit_index}       (unit_index: 1 or 2)
+[45] POST /installation/{installation_id}/tools/chp/preview
+[46] POST /installation/{installation_id}/tools/carbon-price/preview
+  - CHP Tool uses EU CBAM reference efficiency allocation (`ref_heat=0.88`, `ref_elec=0.442`,
+    fallback defaults `0.55` / `0.25`) to compute `emissions_heat_tco2`, `ef_heat_tco2_per_tj`,
+    `emissions_elec_tco2`, `ef_elec_tco2_per_mwh`, `fuel_heat_tj`, and `fuel_elec_tj`.
+  - Carbon Price Preview validates ISO 4217 `currency_code` against `CBAM_CURRENCY_MAP` and
+    computes `covered_emissions_tco2e_per_t`, `gross_cp_per_t_good`, `rebate_per_t_good`,
+    `net_cp_due_per_t_good`, and `net_cp_due_per_tco2e`.
+
+--------------------------------------------------------------------------------
+6E. PHASE 5: LEONTIEF SEE ENGINE, SUMMARY_PRODUCTS & SUMMARY_COMMUNICATION
+--------------------------------------------------------------------------------
+Installation Update/Response Additions (`A_InstData` / `Summary_Processes`):
+  - `carbon_price_instrument_description` (`Summary_Processes!M13`)
+  - `additional_information` (`Summary_Processes!M16`)
+
+[47] GET /installation/{installation_id}/summary-processes
+  - Runs pure-Decimal Gauss-Jordan `(I - B)^-1` Leontief matrix solver across all configured
+    `P1..P10` & `PP1..PP20` allocations.
+  - Returns per-process `se_direct_tco2e_per_t`, `se_indirect_tco2e_per_t`, `see_direct_tco2e_per_t`,
+    `see_indirect_tco2e_per_t`, `see_total_tco2e_per_t`, `embedded_electricity_mwh_per_t`,
+    `default_value_share_pct`, plus `reconciliation` (Sheet C vs Sheet D totals).
+  - Returns `422 CBAM_VALIDATION_ERROR` if allocations contain circular/singular dependencies.
+
+[48] GET    /installation/{installation_id}/products
+[49] POST   /installation/{installation_id}/products              (201 Created, slots 1..100)
+[50] POST   /installation/{installation_id}/products/bulk         (replaces active products)
+[51] PUT    /installation/{installation_id}/products/{product_id}
+[52] DELETE /installation/{installation_id}/products/{product_id}
+  - Validates `cn_code.is_customs_declarable == True`, `cn_code.category_id == process.target_category_id`,
+    and Iron & Steel `qualifying_parameters` (`pct_mn`, `pct_cr`, `pct_ni`, `pct_other_alloys`,
+    `pct_carbon`, `t_scrap_per_t_steel`, `pct_other_materials`, `pct_pre_consumer_scrap`,
+    `reducing_agent`, `steel_mill_id`) against category metadata.
+  - Computes `unspaced_cn_code`, `process_formatted_name`, `SEE` values, and `net_carbon_price_due_per_t_good`.
+
+[53] GET /installation/{installation_id}/summary-communication
+  - Single-call aggregated payload for the final `Summary_Communication` review screen.
+
+[17 - UPGRADED] GET /installation/{installation_id}/export-excel
+  - Now populates all 8 sheets (`A_InstData`, `B_EmInst` Section a + CEMS c, `C_Emissions&Energy`,
+    `D_Processes`, `E_PurchPrec`, `F_Tools` CHP Units 1 & 2, `Summary_Processes` M13/M16, and
+    `Summary_Products` R10..R109) while preserving 100% of official EU CBAM template formulas.

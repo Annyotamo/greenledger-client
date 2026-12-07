@@ -4,6 +4,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { TravelActivityEntry } from "@/lib/scope3/travel/types";
 import { Scope3DocumentsSection } from "@/components/scope3/documents/Scope3DocumentsSection";
+import { Portal } from "@/components/ui/portal";
 
 interface Category6DetailModalProps {
     entry: TravelActivityEntry | null;
@@ -14,6 +15,7 @@ export function Category6DetailModal({ entry, onClose }: Category6DetailModalPro
     if (!entry) return null;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto font-sans">
             <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md" onClick={onClose} />
 
@@ -39,7 +41,7 @@ export function Category6DetailModal({ entry, onClose }: Category6DetailModalPro
                         </div>
                         <h3 className="font-display text-xl font-bold text-primary tracking-tight">{entry.title}</h3>
                         <p className="font-sans text-xs text-slate-500 font-medium">
-                            Period: {entry.reportingPeriodName} • Dates: {entry.startDate} to {entry.endDate}
+                            Period: {entry.reportingPeriodName} â€¢ Dates: {entry.startDate} to {entry.endDate}
                         </p>
                     </div>
 
@@ -57,14 +59,14 @@ export function Category6DetailModal({ entry, onClose }: Category6DetailModalPro
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">Journey Overview</span>
                             <div className="flex justify-between"><span className="text-slate-500">Total Segments:</span><span className="font-semibold text-slate-900">{entry.trips.length} trip leg(s)</span></div>
                             <div className="flex justify-between"><span className="text-slate-500">Total Distance:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.totalDistanceKm.toLocaleString()} km</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">Headline Emissions:</span><span className="font-semibold text-secondary tabular-nums">{entry.totalTCo2e.toFixed(4)} tCO₂e</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Headline Emissions:</span><span className="font-semibold text-secondary tabular-nums">{entry.totalTCo2e.toFixed(4)} tCOâ‚‚e</span></div>
                         </div>
 
                         <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant/40 space-y-2 font-sans text-xs">
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">GHG Protocol Gas Breakdown</span>
-                            <div className="flex justify-between"><span className="text-slate-500">CO₂ Component:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.totalTCo2.toFixed(4)} tCO₂</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">CH₄ Component:</span><span className="font-semibold text-slate-900 tabular-nums">{(entry.totalKgCh4).toFixed(3)} kg CH₄</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">N₂O Component:</span><span className="font-semibold text-slate-900 tabular-nums">{(entry.totalKgN2o).toFixed(3)} kg N₂O</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">COâ‚‚ Component:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.totalTCo2.toFixed(4)} tCOâ‚‚</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">CHâ‚„ Component:</span><span className="font-semibold text-slate-900 tabular-nums">{(entry.totalKgCh4).toFixed(3)} kg CHâ‚„</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Nâ‚‚O Component:</span><span className="font-semibold text-slate-900 tabular-nums">{(entry.totalKgN2o).toFixed(3)} kg Nâ‚‚O</span></div>
                         </div>
                     </div>
 
@@ -131,5 +133,6 @@ export function Category6DetailModal({ entry, onClose }: Category6DetailModalPro
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

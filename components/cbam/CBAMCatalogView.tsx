@@ -23,7 +23,7 @@ export function CBAMCatalogView() {
                     Master Catalog & Guided CN Code Resolver
                 </h1>
                 <p className="font-sans text-xs text-slate-500 max-w-3xl leading-relaxed">
-                    Explore the official EU Combined Nomenclature (CN) 8-digit codes across 6 aggregated sectors, resolve tariff specifications through 3-step cascading dropdowns, and browse standard IPCC fuel emission factors.
+                    Explore official EU Combined Nomenclature (CN) 8-digit codes across EU CBAM aggregated goods categories, resolve tariff specifications through 3-step cascading dropdowns, and browse standard IPCC fuel emission factors.
                 </p>
             </div>
 

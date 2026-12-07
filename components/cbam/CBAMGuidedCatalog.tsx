@@ -13,6 +13,7 @@ import {
     useCbamSpecifications,
 } from "@/lib/cbam/hooks";
 import type { CBAMCNDetails } from "@/lib/cbam/types";
+import { formatCbamSectorLabel } from "@/lib/cbam/validation";
 
 export function CBAMGuidedCatalog() {
     // Active tab in catalog: "guided", "all-cn", "ipcc"
@@ -38,9 +39,11 @@ export function CBAMGuidedCatalog() {
     // Direct CN Search State
     const [cnSearch, setCnSearch] = useState("");
     const [cnCategoryFilter, setCnCategoryFilter] = useState("");
+    const [onlyCustomsDeclarable, setOnlyCustomsDeclarable] = useState(false);
     const { data: cnCodes = [], isLoading: loadingCnCodes } = useCbamCnCodes({
         search: cnSearch || undefined,
         category_id: cnCategoryFilter || undefined,
+        only_customs_declarable: onlyCustomsDeclarable || undefined,
         limit: 100,
     });
 
@@ -130,7 +133,7 @@ export function CBAMGuidedCatalog() {
                             </div>
 
                             <p className="text-xs text-slate-500">
-                                Select one of the 6 official EU CBAM aggregated sectors:
+                                Select an official EU CBAM aggregated goods category:
                             </p>
 
                             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -150,7 +153,7 @@ export function CBAMGuidedCatalog() {
                                                         : "bg-white border-slate-200 hover:bg-slate-50 text-slate-700"
                                                 }`}>
                                                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
-                                                    {cat.sector}
+                                                    {formatCbamSectorLabel(cat.sector)}
                                                 </span>
                                                 <span className="font-display text-xs font-bold mt-0.5">{cat.name}</span>
                                                 <span className="text-[10px] text-slate-400 mt-1">
@@ -322,6 +325,27 @@ export function CBAMGuidedCatalog() {
                                                     {currentCategory.covered_gases.join(", ")}
                                                 </span>
                                             </div>
+
+                                            {currentCategory.qualifying_parameters_schema &&
+                                                currentCategory.qualifying_parameters_schema.length >
+                                                    0 && (
+                                                    <div className="rounded-lg bg-white p-2.5 border border-slate-200 mt-2 space-y-1.5">
+                                                        <span className="text-[10px] text-slate-400 block">
+                                                            Iron &amp; Steel Qualifying Parameters
+                                                        </span>
+                                                        <div className="flex flex-wrap gap-1">
+                                                            {currentCategory.qualifying_parameters_schema.map(
+                                                                (param) => (
+                                                                    <span
+                                                                        key={param.key}
+                                                                        className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                                                                        {param.label}
+                                                                    </span>
+                                                                ),
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                )}
                                         </div>
                                     )}
                                 </div>
@@ -368,10 +392,23 @@ export function CBAMGuidedCatalog() {
                                 <option value="">All CBAM Categories</option>
                                 {categories.map((c) => (
                                     <option key={c.id} value={c.id}>
-                                        {c.name} ({c.sector})
+                                        {c.name} ({formatCbamSectorLabel(c.sector)})
                                     </option>
                                 ))}
                             </select>
+                        </div>
+                        <div className="flex items-center gap-2 sm:col-span-3 pt-1">
+                            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={onlyCustomsDeclarable}
+                                    onChange={(e) => setOnlyCustomsDeclarable(e.target.checked)}
+                                    className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                                />
+                                <span>
+                                    Only 8-digit customs-declarable CN codes (required for Summary_Products)
+                                </span>
+                            </label>
                         </div>
                     </div>
 
@@ -379,10 +416,13 @@ export function CBAMGuidedCatalog() {
                         <Table>
                             <TableHeader className="bg-slate-50">
                                 <TableRow>
-                                    <TableHead className="w-28 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                    <TableHead className="w-36 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                                         CN Code
                                     </TableHead>
-                                    <TableHead className="w-64 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                    <TableHead className="w-24 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                        Level
+                                    </TableHead>
+                                    <TableHead className="w-60 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                                         Product Name
                                     </TableHead>
                                     <TableHead className="font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -393,13 +433,13 @@ export function CBAMGuidedCatalog() {
                             <TableBody>
                                 {loadingCnCodes ? (
                                     <TableRow>
-                                        <TableCell colSpan={3} className="text-center py-12 text-xs text-slate-400">
+                                        <TableCell colSpan={4} className="text-center py-12 text-xs text-slate-400">
                                             Loading CN codes directory...
                                         </TableCell>
                                     </TableRow>
                                 ) : cnCodes.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={3} className="text-center py-12 text-xs text-slate-400">
+                                        <TableCell colSpan={4} className="text-center py-12 text-xs text-slate-400">
                                             No CN codes found.
                                         </TableCell>
                                     </TableRow>
@@ -407,7 +447,23 @@ export function CBAMGuidedCatalog() {
                                     cnCodes.map((item) => (
                                         <TableRow key={item.id} className="hover:bg-slate-50 text-xs">
                                             <TableCell className="font-mono font-bold text-purple-900">
-                                                {item.cn_code}
+                                                <div>{item.cn_code}</div>
+                                                {item.unspaced_cn_code && (
+                                                    <div className="text-[10px] font-normal text-slate-400">
+                                                        {item.unspaced_cn_code}
+                                                    </div>
+                                                )}
+                                            </TableCell>
+                                            <TableCell>
+                                                <span
+                                                    className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                                        item.is_customs_declarable
+                                                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                                            : "bg-slate-100 text-slate-600 border border-slate-200"
+                                                    }`}>
+                                                    {item.cn_level ? `${item.cn_level}-digit` : "CN"}
+                                                    {item.is_customs_declarable ? " ✓" : ""}
+                                                </span>
                                             </TableCell>
                                             <TableCell className="font-semibold text-slate-900">
                                                 {item.product_name}

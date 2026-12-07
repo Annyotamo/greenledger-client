@@ -4,6 +4,7 @@ import { useState } from "react";
 import { format } from "date-fns";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
+import { Portal } from "@/components/ui/portal";
 import { useElectricityActivity } from "@/lib/activity/hooks";
 import type { ElectricityActivity } from "@/lib/activity/electricityTypes";
 import { formatSubUnitTypeLabel } from "@/lib/facility/types";
@@ -95,6 +96,7 @@ export function ElectricityActivityDetailModal({
     const facilityLocation = [activity.facilityCity, activity.facilityCountry].filter(Boolean).join(", ");
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
             <div className="relative w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-outline-variant max-h-[90vh] flex flex-col overflow-hidden animate-fade-up">
                 {/* Header */}
@@ -675,6 +677,7 @@ export function ElectricityActivityDetailModal({
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }
 

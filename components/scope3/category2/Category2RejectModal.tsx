@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
+import { Portal } from "@/components/ui/portal";
 
 interface Category2RejectModalProps {
     isOpen: boolean;
@@ -34,6 +35,7 @@ export function Category2RejectModal({
     }
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
             <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
 
@@ -74,5 +76,6 @@ export function Category2RejectModal({
                 </form>
             </div>
         </div>
+        </Portal>
     );
 }

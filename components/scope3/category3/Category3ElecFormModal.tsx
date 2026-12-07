@@ -16,6 +16,7 @@ import {
 } from "@/lib/scope3/category3/types";
 import { FormDocumentAttachmentField } from "@/components/scope3/documents/FormDocumentAttachmentField";
 import { PendingDocumentAttachment } from "@/lib/scope3/documents/types";
+import { Portal } from "@/components/ui/portal";
 
 interface Category3ElecFormModalProps {
     isOpen: boolean;
@@ -141,6 +142,7 @@ export function Category3ElecFormModal({
     const busy = isSubmitting || submitting;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
             <div
                 className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity"
@@ -265,7 +267,7 @@ export function Category3ElecFormModal({
 
                         <div>
                             <label className="block font-sans text-xs font-semibold text-primary mb-1">
-                                Grid Factor (kgCO₂e/kWh)
+                                Grid Factor (kgCOâ‚‚e/kWh)
                             </label>
                             <Input
                                 type="number"
@@ -277,7 +279,7 @@ export function Category3ElecFormModal({
                                 className="font-sans text-sm font-semibold tabular-nums bg-surface-container-low text-on-surface-variant cursor-not-allowed border-outline-variant/60"
                             />
                             <p className="font-sans text-xs text-on-surface-variant mt-1">
-                                CEA National Grid Average: 0.7160 kgCO₂e/kWh
+                                CEA National Grid Average: 0.7160 kgCOâ‚‚e/kWh
                             </p>
                         </div>
                     </div>
@@ -288,14 +290,14 @@ export function Category3ElecFormModal({
                         </span>
                         <div className="flex items-baseline justify-between">
                             <span className="font-display text-base font-bold text-primary tabular-nums">
-                                {numKwh.toLocaleString()} kWh × {tdLossRatePercent}% Loss
+                                {numKwh.toLocaleString()} kWh Ã— {tdLossRatePercent}% Loss
                             </span>
                             <span className="font-display text-base font-bold text-secondary tabular-nums">
-                                {estimatedTCo2e.toFixed(4)} tCO₂e
+                                {estimatedTCo2e.toFixed(4)} tCOâ‚‚e
                             </span>
                         </div>
                         <p className="font-sans text-xs text-on-surface-variant tabular-nums">
-                            Formula: {numKwh.toLocaleString()} kWh × {numGridFactor} kg/kWh × {numLossRate.toFixed(4)} = {estimatedKgCo2e.toFixed(2)} kgCO₂e
+                            Formula: {numKwh.toLocaleString()} kWh Ã— {numGridFactor} kg/kWh Ã— {numLossRate.toFixed(4)} = {estimatedKgCo2e.toFixed(2)} kgCOâ‚‚e
                         </p>
                     </div>
 
@@ -336,5 +338,6 @@ export function Category3ElecFormModal({
                 </form>
             </div>
         </div>
+        </Portal>
     );
 }

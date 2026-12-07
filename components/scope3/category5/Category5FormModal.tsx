@@ -22,6 +22,7 @@ import {
 import { useWasteTypeDetail, useWasteTypes } from "@/lib/scope3/category5/hooks";
 import { FormDocumentAttachmentField } from "@/components/scope3/documents/FormDocumentAttachmentField";
 import { PendingDocumentAttachment } from "@/lib/scope3/documents/types";
+import { Portal } from "@/components/ui/portal";
 
 type RawWasteTypeItem = Partial<WasteType> & {
     id?: string;
@@ -196,7 +197,7 @@ export function Category5FormModal({
                 const kgVal = Number(m.kg_co2e || 0);
                 return {
                     value: m.method,
-                    label: `${m.method_label} (${kgVal.toFixed(2)} kgCO₂e/tonne)`,
+                    label: `${m.method_label} (${kgVal.toFixed(2)} kgCOâ‚‚e/tonne)`,
                 };
             }),
         [supportedMethods],
@@ -273,6 +274,7 @@ export function Category5FormModal({
     const busy = isSubmitting || submitting;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto font-sans">
             <div
                 className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity"
@@ -436,11 +438,11 @@ export function Category5FormModal({
                                 {numTonnes.toLocaleString(undefined, { minimumFractionDigits: 2 })} tonnes ({selectedMethodDetail?.method_label || "Treatment"})
                             </span>
                             <span className="font-sans text-xs font-bold text-secondary tabular-nums">
-                                {estimatedTCo2e.toFixed(4)} tCO₂e
+                                {estimatedTCo2e.toFixed(4)} tCOâ‚‚e
                             </span>
                         </div>
                         <p className="font-sans text-[11px] text-slate-500 tabular-nums">
-                            Factor: {validKgPerTonne.toFixed(2)} kgCO₂e / tonne (Ref: {selectedMethodDetail?.source_reference_code || "DEFRA Waste Model"})
+                            Factor: {validKgPerTonne.toFixed(2)} kgCOâ‚‚e / tonne (Ref: {selectedMethodDetail?.source_reference_code || "DEFRA Waste Model"})
                         </p>
                     </div>
 
@@ -481,5 +483,6 @@ export function Category5FormModal({
                 </form>
             </div>
         </div>
+        </Portal>
     );
 }

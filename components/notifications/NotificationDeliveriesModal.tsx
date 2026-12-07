@@ -1,6 +1,7 @@
 "use client";
 
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
+import { Portal } from "@/components/ui/portal";
 import { useNotificationDeliveries } from "@/lib/notifications/hooks";
 import type { NotificationResponse } from "@/lib/notifications/types";
 import { cn } from "@/lib/utils/cn";
@@ -26,6 +27,7 @@ export function NotificationDeliveriesModal({
     const { data: deliveries = [], isLoading, isError } = useNotificationDeliveries(notification.id);
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
             role="dialog"
@@ -182,5 +184,6 @@ export function NotificationDeliveriesModal({
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

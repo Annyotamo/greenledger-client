@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
+import { Portal } from "@/components/ui/portal";
 import { getBrsrFullReportPdf } from "@/lib/brsr/api";
 
 interface BrsrLivePdfModalProps {
@@ -56,6 +57,7 @@ export function BrsrLivePdfModal({
     if (!isOpen) return null;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fade-in">
             <div className="flex h-[90vh] w-full max-w-6xl flex-col rounded-2xl bg-white shadow-2xl overflow-hidden border border-outline-variant">
                 {/* Header */}
@@ -121,6 +123,7 @@ export function BrsrLivePdfModal({
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }
 

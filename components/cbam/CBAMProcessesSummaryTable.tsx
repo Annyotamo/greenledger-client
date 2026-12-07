@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { CBAMProductionProcess } from "@/lib/cbam/types";
+import { formatCbamBoundaryLabel } from "@/lib/cbam/validation";
 
 interface CBAMProcessesSummaryTableProps {
     processes: CBAMProductionProcess[];
+    canWrite?: boolean;
 }
 
-export function CBAMProcessesSummaryTable({ processes }: CBAMProcessesSummaryTableProps) {
+export function CBAMProcessesSummaryTable({ processes, canWrite = true }: CBAMProcessesSummaryTableProps) {
     if (!processes || processes.length === 0) {
         return (
             <Card className="p-6 border-outline-variant/60">
@@ -22,11 +24,13 @@ export function CBAMProcessesSummaryTable({ processes }: CBAMProcessesSummaryTab
                             Production Processes (P1..P10)
                         </h3>
                     </div>
-                    <Link href="/tenant-cbam/installation">
-                        <Button variant="secondary" size="sm" className="font-sans text-xs">
-                            Add Process
-                        </Button>
-                    </Link>
+                    {canWrite && (
+                        <Link href="/tenant-cbam/installation">
+                            <Button variant="secondary" size="sm" className="font-sans text-xs">
+                                Add Process
+                            </Button>
+                        </Link>
+                    )}
                 </div>
                 <p className="font-sans text-xs text-slate-500 text-center py-6">
                     No production processes defined yet. Configure up to 10 processes (P1..P10) with boundary modes in Sheet A_InstData.
@@ -50,12 +54,14 @@ export function CBAMProcessesSummaryTable({ processes }: CBAMProcessesSummaryTab
                     </div>
                 </div>
 
-                <Link href="/tenant-cbam/installation">
-                    <Button variant="secondary" size="sm" className="gap-1 font-sans text-xs font-semibold">
-                        <MaterialIcon name="tune" size="xs" />
-                        <span>Manage Processes</span>
-                    </Button>
-                </Link>
+                {canWrite && (
+                    <Link href="/tenant-cbam/installation">
+                        <Button variant="secondary" size="sm" className="gap-1 font-sans text-xs font-semibold">
+                            <MaterialIcon name="tune" size="xs" />
+                            <span>Manage Processes</span>
+                        </Button>
+                    </Link>
+                )}
             </div>
 
             <div className="overflow-x-auto rounded-lg border border-outline-variant/40">
@@ -100,7 +106,7 @@ export function CBAMProcessesSummaryTable({ processes }: CBAMProcessesSummaryTab
                                                 ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                                                 : "bg-purple-50 text-purple-800 border border-purple-200"
                                         }`}>
-                                        {proc.boundary_mode === "DIRECT" ? "Direct Boundary" : "With Precursors"}
+                                        {formatCbamBoundaryLabel(proc.boundary_mode || "DIRECT")}
                                     </span>
                                 </TableCell>
                                 <TableCell className="font-sans text-xs text-slate-500 tabular-nums">

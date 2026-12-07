@@ -20,6 +20,7 @@ import {
 import { useCategory2NaicsSectors, useCategory2Factors } from "@/lib/scope3/category2/hooks";
 import { FormDocumentAttachmentField } from "@/components/scope3/documents/FormDocumentAttachmentField";
 import { PendingDocumentAttachment } from "@/lib/scope3/documents/types";
+import { Portal } from "@/components/ui/portal";
 
 interface Category2FormModalProps {
     isOpen: boolean;
@@ -145,7 +146,7 @@ export function Category2FormModal({
         () =>
             factors.map((f) => ({
                 value: f.id,
-                label: `NAICS ${f.naicsCode} - ${f.naicsTitle || f.commodityTitle} (${f.kgCo2ePerUsdWithMargins} kgCO₂e/$)`,
+                label: `NAICS ${f.naicsCode} - ${f.naicsTitle || f.commodityTitle} (${f.kgCo2ePerUsdWithMargins} kgCOâ‚‚e/$)`,
             })),
         [factors],
     );
@@ -219,6 +220,7 @@ export function Category2FormModal({
     const busy = isSubmitting || submitting;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
             <div
                 className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity"
@@ -369,7 +371,7 @@ export function Category2FormModal({
                         {errors.factorId && <p className="mt-1 font-sans text-xs text-error">{errors.factorId}</p>}
                     </div>
 
-                    {/* Spend Date — full width; year derived automatically by backend */}
+                    {/* Spend Date â€” full width; year derived automatically by backend */}
                     <div>
                         <label className="block font-sans text-xs font-semibold text-primary mb-1">
                             Spend Date <span className="text-error">*</span>
@@ -384,7 +386,7 @@ export function Category2FormModal({
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
                             <label className="block font-sans text-xs font-semibold text-primary mb-1">
-                                Capital Expenditure in INR (₹) <span className="text-error">*</span>
+                                Capital Expenditure in INR (â‚¹) <span className="text-error">*</span>
                             </label>
                             <Input
                                 type="number"
@@ -406,11 +408,11 @@ export function Category2FormModal({
                                     ${numSpendUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                                 </span>
                                 <span className="font-display text-base font-bold text-secondary tabular-nums">
-                                    {estimatedTCo2e.toFixed(4)} tCO₂e
+                                    {estimatedTCo2e.toFixed(4)} tCOâ‚‚e
                                 </span>
                             </div>
                             <p className="font-sans text-xs text-on-surface-variant tabular-nums">
-                                Ex. Rate: ₹{exchangeRate}/USD (EPA 2022) • Factor: {selectedFactor?.kgCo2ePerUsdWithMargins ?? 0} kg/USD
+                                Ex. Rate: â‚¹{exchangeRate}/USD (EPA 2022) â€¢ Factor: {selectedFactor?.kgCo2ePerUsdWithMargins ?? 0} kg/USD
                             </p>
                         </div>
                     </div>
@@ -452,5 +454,6 @@ export function Category2FormModal({
                 </form>
             </div>
         </div>
+        </Portal>
     );
 }

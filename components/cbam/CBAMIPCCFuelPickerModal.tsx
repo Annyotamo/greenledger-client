@@ -1,19 +1,31 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useMemo, useState } from "react";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Modal } from "@/components/ui/modal";
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table";
 import { useCbamIpccFuels } from "@/lib/cbam/hooks";
-import type { CBAMIPCCFuel } from "@/lib/cbam/types";
+import type { CBAMIPCCFuelOption } from "@/lib/cbam/types";
 
 interface CBAMIPCCFuelPickerModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSelectFuel: (fuel: CBAMIPCCFuel) => void;
+    onSelectFuel: (fuel: CBAMIPCCFuelOption) => void;
 }
 
-export function CBAMIPCCFuelPickerModal({ isOpen, onClose, onSelectFuel }: CBAMIPCCFuelPickerModalProps) {
+export function CBAMIPCCFuelPickerModal({
+    isOpen,
+    onClose,
+    onSelectFuel,
+}: CBAMIPCCFuelPickerModalProps) {
     const [search, setSearch] = useState("");
     const { data: fuels = [], isLoading } = useCbamIpccFuels();
 
@@ -29,11 +41,13 @@ export function CBAMIPCCFuelPickerModal({ isOpen, onClose, onSelectFuel }: CBAMI
         );
     }, [fuels, search]);
 
-    if (!isOpen) return null;
-
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-            <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+        <Modal
+            isOpen={isOpen}
+            onClose={onClose}
+            maxWidthClass="max-w-3xl"
+            className="p-0 overflow-hidden">
+            <div className="flex max-h-[88vh] flex-col font-sans">
                 {/* Modal Header */}
                 <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50/50">
                     <div className="flex items-center gap-2.5">
@@ -45,7 +59,7 @@ export function CBAMIPCCFuelPickerModal({ isOpen, onClose, onSelectFuel }: CBAMI
                                 Select Standard IPCC Combustion Fuel
                             </h3>
                             <p className="font-sans text-xs text-slate-500">
-                                Default EU CBAM fallback emission factors for combustion fuels.
+                                Official EU CBAM fallback fuels — backend resolves unit-converted EF and NCV automatically.
                             </p>
                         </div>
                     </div>
@@ -53,7 +67,8 @@ export function CBAMIPCCFuelPickerModal({ isOpen, onClose, onSelectFuel }: CBAMI
                     <button
                         type="button"
                         onClick={onClose}
-                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors">
+                        aria-label="Close fuel picker"
+                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors cursor-pointer">
                         <MaterialIcon name="close" size="sm" />
                     </button>
                 </div>
@@ -70,7 +85,7 @@ export function CBAMIPCCFuelPickerModal({ isOpen, onClose, onSelectFuel }: CBAMI
                             type="text"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            placeholder="Search IPCC fuel name (e.g. anthracite, natural gas, diesel, coal, coke)..."
+                            placeholder="Search IPCC fuel name (e.g. crude oil, anthracite, natural gas, diesel, coal)..."
                             className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 font-sans text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-primary"
                             autoFocus
                         />
@@ -78,7 +93,7 @@ export function CBAMIPCCFuelPickerModal({ isOpen, onClose, onSelectFuel }: CBAMI
                 </div>
 
                 {/* Fuels Table Container */}
-                <div className="flex-1 overflow-y-auto max-h-[50vh] p-4">
+                <div className="flex-1 overflow-y-auto max-h-[52vh] p-4">
                     <div className="rounded-lg border border-slate-200 overflow-hidden">
                         <Table>
                             <TableHeader className="bg-slate-50">
@@ -93,7 +108,7 @@ export function CBAMIPCCFuelPickerModal({ isOpen, onClose, onSelectFuel }: CBAMI
                                         NCV (GJ/t)
                                     </TableHead>
                                     <TableHead className="font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">
-                                        kg CO₂e of CO₂
+                                        CO₂ Factor
                                     </TableHead>
                                     <TableHead className="w-24 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-center">
                                         Action
@@ -103,53 +118,61 @@ export function CBAMIPCCFuelPickerModal({ isOpen, onClose, onSelectFuel }: CBAMI
                             <TableBody>
                                 {isLoading ? (
                                     <TableRow>
-                                        <TableCell colSpan={5} className="text-center py-10 font-sans text-xs text-slate-500">
-                                            Loading IPCC fuels catalog...
+                                        <TableCell
+                                            colSpan={5}
+                                            className="text-center py-10 font-sans text-xs text-slate-400">
+                                            Loading IPCC reference factors...
                                         </TableCell>
                                     </TableRow>
                                 ) : filteredFuels.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={5} className="text-center py-10 font-sans text-xs text-slate-500">
-                                            No IPCC fuels found matching &ldquo;{search}&rdquo;
+                                        <TableCell
+                                            colSpan={5}
+                                            className="text-center py-10 font-sans text-xs text-slate-400">
+                                            No matching IPCC fuels found.
                                         </TableCell>
                                     </TableRow>
                                 ) : (
                                     filteredFuels.map((fuel) => (
                                         <TableRow
                                             key={fuel.id}
-                                            className="hover:bg-slate-50/80 font-sans text-xs transition-colors">
+                                            className="hover:bg-slate-50 font-sans text-xs transition-colors">
                                             <TableCell>
-                                                <div className="font-semibold text-slate-900">{fuel.fuel_name}</div>
+                                                <div className="font-semibold text-slate-900">
+                                                    {fuel.fuel_name}
+                                                </div>
                                                 {fuel.fuel_details?.category_name && (
-                                                    <div className="text-[10px] text-slate-400">
+                                                    <div className="text-[10px] text-slate-400 mt-0.5">
                                                         {fuel.fuel_details.category_name}
                                                     </div>
                                                 )}
                                             </TableCell>
                                             <TableCell className="text-slate-600">
-                                                <span className="font-mono text-[11px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
+                                                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
                                                     {fuel.unit_symbol}
-                                                </span>{" "}
-                                                <span className="text-slate-400">({fuel.unit_name})</span>
+                                                </span>
                                             </TableCell>
                                             <TableCell className="text-right font-medium text-slate-700 tabular-nums">
                                                 {fuel.fuel_profile?.net_cv_gj_per_tonne !== null &&
                                                 fuel.fuel_profile?.net_cv_gj_per_tonne !== undefined
-                                                    ? fuel.fuel_profile.net_cv_gj_per_tonne.toLocaleString("en-US", {
-                                                          maximumFractionDigits: 3,
-                                                      })
+                                                    ? fuel.fuel_profile.net_cv_gj_per_tonne.toLocaleString(
+                                                          "en-US",
+                                                          { maximumFractionDigits: 3 },
+                                                      )
                                                     : "—"}
                                             </TableCell>
-                                            <TableCell className="text-right font-bold text-slate-900 tabular-nums">
-                                                {fuel.kg_co2e_of_co2 !== null && fuel.kg_co2e_of_co2 !== undefined
+                                            <TableCell className="text-right font-mono font-bold text-slate-900 tabular-nums">
+                                                {fuel.kg_co2e_of_co2 !== null &&
+                                                fuel.kg_co2e_of_co2 !== undefined
                                                     ? fuel.kg_co2e_of_co2.toLocaleString("en-US", {
                                                           maximumFractionDigits: 4,
                                                       })
                                                     : fuel.default_ef_tco2_per_unit !== null &&
                                                       fuel.default_ef_tco2_per_unit !== undefined
-                                                    ? (fuel.default_ef_tco2_per_unit * 1000).toLocaleString("en-US", {
-                                                          maximumFractionDigits: 4,
-                                                      })
+                                                    ? fuel.default_ef_tco2_per_unit.toLocaleString(
+                                                          "en-US",
+                                                          { maximumFractionDigits: 4 },
+                                                      )
                                                     : "—"}
                                             </TableCell>
                                             <TableCell className="text-center">
@@ -161,7 +184,7 @@ export function CBAMIPCCFuelPickerModal({ isOpen, onClose, onSelectFuel }: CBAMI
                                                         onSelectFuel(fuel);
                                                         onClose();
                                                     }}
-                                                    className="font-sans text-xs font-semibold text-emerald-800 border-emerald-200 bg-emerald-50 hover:bg-emerald-100">
+                                                    className="text-xs font-semibold h-7 px-2.5 text-emerald-800 bg-emerald-50 border-emerald-200 hover:bg-emerald-100">
                                                     Select
                                                 </Button>
                                             </TableCell>
@@ -174,15 +197,20 @@ export function CBAMIPCCFuelPickerModal({ isOpen, onClose, onSelectFuel }: CBAMI
                 </div>
 
                 {/* Modal Footer */}
-                <div className="flex items-center justify-between border-t border-slate-200 px-6 py-3 bg-slate-50/50">
-                    <span className="font-sans text-xs text-slate-500 tabular-nums">
-                        Showing {filteredFuels.length} IPCC fuels
+                <div className="flex items-center justify-between border-t border-slate-200 px-6 py-3 bg-slate-50/70">
+                    <span className="font-sans text-[11px] text-slate-500">
+                        Total {filteredFuels.length} IPCC factor entries
                     </span>
-                    <Button variant="secondary" size="sm" onClick={onClose} className="font-sans text-xs">
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={onClose}
+                        className="text-xs">
                         Cancel
                     </Button>
                 </div>
             </div>
-        </div>
+        </Modal>
     );
 }

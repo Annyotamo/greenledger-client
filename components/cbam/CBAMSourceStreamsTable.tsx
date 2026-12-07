@@ -6,9 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { CBAMSourceStream } from "@/lib/cbam/types";
+import { CBAM_MAX_SOURCE_STREAMS, formatActivityUnitLabel } from "@/lib/cbam/validation";
 
 interface CBAMSourceStreamsTableProps {
     streams: CBAMSourceStream[];
+    canWrite?: boolean;
     isLoading?: boolean;
     onAddStream: () => void;
     onEditStream: (stream: CBAMSourceStream) => void;
@@ -17,6 +19,7 @@ interface CBAMSourceStreamsTableProps {
 
 export function CBAMSourceStreamsTable({
     streams,
+    canWrite = true,
     isLoading,
     onAddStream,
     onEditStream,
@@ -74,16 +77,23 @@ export function CBAMSourceStreamsTable({
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                    <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={onAddStream}
-                        className="gap-1.5 font-sans text-xs font-semibold">
-                        <MaterialIcon name="add" size="xs" />
-                        <span>Add Source Stream</span>
-                    </Button>
-                </div>
+                {canWrite && (
+                    <div className="flex items-center gap-2">
+                        <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={streams.length >= CBAM_MAX_SOURCE_STREAMS}
+                            onClick={onAddStream}
+                            className="gap-1.5 font-sans text-xs font-semibold">
+                            <MaterialIcon name="add" size="xs" />
+                            <span>
+                                {streams.length >= CBAM_MAX_SOURCE_STREAMS
+                                    ? "Capacity Reached (75/75)"
+                                    : "Add Source Stream"}
+                            </span>
+                        </Button>
+                    </div>
+                )}
             </div>
 
             {/* Filter Bar */}
@@ -168,7 +178,9 @@ export function CBAMSourceStreamsTable({
                                         <MaterialIcon name="tune" size="lg" className="text-slate-300 mx-auto" />
                                         <p className="font-medium text-slate-700">No source streams match your filters</p>
                                         <p className="text-[11px] text-slate-400">
-                                            Click &ldquo;Add Source Stream&rdquo; to configure combustion fuels or mass balance inputs/outputs.
+                                            {canWrite
+                                                ? "Click “Add Source Stream” to configure combustion fuels or mass balance inputs/outputs."
+                                                : "No source streams recorded for this installation."}
                                         </p>
                                     </div>
                                 </TableCell>
@@ -176,6 +188,7 @@ export function CBAMSourceStreamsTable({
                         ) : (
                             filteredStreams.map((stream) => {
                                 const isCombustion = stream.method === "Combustion";
+                                const isProcess = stream.method === "Process emissions";
                                 const isNegative = stream.activity_data < 0;
 
                                 return (
@@ -190,10 +203,18 @@ export function CBAMSourceStreamsTable({
                                                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-sans text-[10px] font-bold ${
                                                     isCombustion
                                                         ? "bg-blue-50 text-blue-800 border border-blue-200"
-                                                        : "bg-amber-50 text-amber-900 border border-amber-200"
+                                                        : isProcess
+                                                          ? "bg-indigo-50 text-indigo-800 border border-indigo-200"
+                                                          : "bg-amber-50 text-amber-900 border border-amber-200"
                                                 }`}>
                                                 <MaterialIcon
-                                                    name={isCombustion ? "local_fire_department" : "balance"}
+                                                    name={
+                                                        isCombustion
+                                                            ? "local_fire_department"
+                                                            : isProcess
+                                                              ? "factory"
+                                                              : "balance"
+                                                    }
                                                     size="xs"
                                                     className="!text-[12px]"
                                                 />
@@ -218,10 +239,12 @@ export function CBAMSourceStreamsTable({
                                                     maximumFractionDigits: 3,
                                                 })}
                                             </span>{" "}
-                                            <span className="text-[11px] text-slate-500">{stream.activity_unit}</span>
+                                            <span className="text-[11px] text-slate-500">
+                                                {formatActivityUnitLabel(stream.activity_unit)}
+                                            </span>
                                         </TableCell>
                                         <TableCell>
-                                            {isCombustion ? (
+                                            {isCombustion || isProcess ? (
                                                 <div className="space-y-0.5 text-[11px] text-slate-600">
                                                     {stream.ncv !== null && stream.ncv !== undefined && (
                                                         <span className="tabular-nums mr-2">NCV: {stream.ncv} GJ/t</span>
@@ -231,6 +254,13 @@ export function CBAMSourceStreamsTable({
                                                             EF: {stream.emission_factor} {stream.emission_factor_unit}
                                                         </span>
                                                     )}
+                                                    {isProcess &&
+                                                        stream.conversion_factor !== null &&
+                                                        stream.conversion_factor !== undefined && (
+                                                            <span className="ml-2 text-indigo-700 font-medium tabular-nums">
+                                                                ConvF: {stream.conversion_factor}%
+                                                            </span>
+                                                        )}
                                                     {stream.biomass_fraction > 0 && (
                                                         <span className="ml-2 text-emerald-700 font-medium tabular-nums">
                                                             Bio: {stream.biomass_fraction}%
@@ -286,7 +316,7 @@ export function CBAMSourceStreamsTable({
                                                 : "—"}
                                         </TableCell>
                                         <TableCell className="text-right text-slate-700 tabular-nums">
-                                            {stream.energy_content_fossil_tj > 0
+                                            {stream.energy_content_fossil_tj !== null && stream.energy_content_fossil_tj > 0
                                                 ? stream.energy_content_fossil_tj.toLocaleString("en-US", {
                                                       minimumFractionDigits: 1,
                                                       maximumFractionDigits: 2,
@@ -298,17 +328,22 @@ export function CBAMSourceStreamsTable({
                                                 <button
                                                     type="button"
                                                     onClick={() => onEditStream(stream)}
-                                                    className="p-1 rounded text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
-                                                    title="Edit Stream">
-                                                    <MaterialIcon name="edit" size="xs" />
+                                                    className="p-1 rounded text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                                                    title={canWrite ? "Edit Stream" : "Inspect Stream & Preview"}>
+                                                    <MaterialIcon
+                                                        name={canWrite ? "edit" : "visibility"}
+                                                        size="xs"
+                                                    />
                                                 </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => onDeleteStream(stream.id)}
-                                                    className="p-1 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition-colors"
-                                                    title="Delete Stream">
-                                                    <MaterialIcon name="delete" size="xs" />
-                                                </button>
+                                                {canWrite && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onDeleteStream(stream.id)}
+                                                        className="p-1 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                                        title="Delete Stream">
+                                                        <MaterialIcon name="delete" size="xs" />
+                                                    </button>
+                                                )}
                                             </div>
                                         </TableCell>
                                     </TableRow>

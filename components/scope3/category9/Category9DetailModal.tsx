@@ -4,6 +4,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Category9TransportActivityEntry } from "@/lib/scope3/category9/types";
 import { Scope3DocumentsSection } from "@/components/scope3/documents/Scope3DocumentsSection";
+import { Portal } from "@/components/ui/portal";
 
 interface Category9DetailModalProps {
     entry: Category9TransportActivityEntry | null;
@@ -14,6 +15,7 @@ export function Category9DetailModal({ entry, onClose }: Category9DetailModalPro
     if (!entry) return null;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto font-sans">
             <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md" onClick={onClose} />
 
@@ -41,7 +43,7 @@ export function Category9DetailModal({ entry, onClose }: Category9DetailModalPro
                             {entry.vehicleType}
                         </h3>
                         <p className="font-sans text-xs text-slate-500 font-medium">
-                            Mode: {entry.activityCategory} • Group: {entry.factorGroup} • Standard: {entry.sourceStandard}
+                            Mode: {entry.activityCategory} â€¢ Group: {entry.factorGroup} â€¢ Standard: {entry.sourceStandard}
                         </p>
                     </div>
 
@@ -60,7 +62,7 @@ export function Category9DetailModal({ entry, onClose }: Category9DetailModalPro
                             <div className="flex justify-between"><span className="text-slate-500">Reporting Period:</span><span className="font-semibold text-slate-900">{entry.reportingPeriodName}</span></div>
                             <div className="flex justify-between"><span className="text-slate-500">Activity Date:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.activityDate}</span></div>
                             <div className="flex justify-between"><span className="text-slate-500">Quantity:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.activityValue.toLocaleString()} {entry.unitSymbol}</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">Factor Rate:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.appliedFactorKgCo2e.toFixed(5)} kgCO₂e/{entry.unitSymbol}</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Factor Rate:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.appliedFactorKgCo2e.toFixed(5)} kgCOâ‚‚e/{entry.unitSymbol}</span></div>
                             {entry.facilityName && (
                                 <div className="flex justify-between"><span className="text-slate-500">Facility:</span><span className="font-semibold text-slate-900">{entry.facilityName}</span></div>
                             )}
@@ -68,8 +70,8 @@ export function Category9DetailModal({ entry, onClose }: Category9DetailModalPro
 
                         <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant/40 space-y-2 font-sans text-xs">
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">Calculated Transport Emissions</span>
-                            <div className="flex justify-between"><span className="text-slate-500">Headline Emissions:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.calculatedTCo2e.toFixed(4)} tCO₂e</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">Kilogram Equivalent:</span><span className="font-semibold text-secondary tabular-nums">{entry.calculatedKgCo2e.toFixed(2)} kgCO₂e</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Headline Emissions:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.calculatedTCo2e.toFixed(4)} tCOâ‚‚e</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Kilogram Equivalent:</span><span className="font-semibold text-secondary tabular-nums">{entry.calculatedKgCo2e.toFixed(2)} kgCOâ‚‚e</span></div>
                             {entry.enteredByEmail && (
                                 <div className="flex justify-between"><span className="text-slate-500">Logged By:</span><span className="font-semibold text-slate-900 truncate max-w-[150px]">{entry.enteredByEmail}</span></div>
                             )}
@@ -130,5 +132,6 @@ export function Category9DetailModal({ entry, onClose }: Category9DetailModalPro
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

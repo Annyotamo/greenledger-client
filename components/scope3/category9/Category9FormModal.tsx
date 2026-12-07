@@ -21,6 +21,7 @@ import {
 import { DEFAULT_FREIGHTING_FACTORS, FreightingGoodsFactor, GasEmissionsDto } from "@/lib/scope3/freighting-goods/types";
 import { FormDocumentAttachmentField } from "@/components/scope3/documents/FormDocumentAttachmentField";
 import { PendingDocumentAttachment } from "@/lib/scope3/documents/types";
+import { Portal } from "@/components/ui/portal";
 
 interface Category9FormModalProps {
     isOpen: boolean;
@@ -331,6 +332,7 @@ export function Category9FormModal({
     const busy = isSubmitting || submitting;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto font-sans">
             <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity" onClick={onClose} />
 
@@ -511,11 +513,11 @@ export function Category9FormModal({
                                 {numValue.toLocaleString(undefined, { minimumFractionDigits: 2 })} {activeUnitSymbol} ({activeCategory} - {FACTOR_GROUP_LABELS[activeFactorGroup] || activeFactorGroup})
                             </span>
                             <span className="font-sans text-xs font-bold text-secondary tabular-nums">
-                                {estimatedTCo2e.toFixed(4)} tCO₂e ({estimatedKgCo2e.toFixed(2)} kgCO₂e)
+                                {estimatedTCo2e.toFixed(4)} tCOâ‚‚e ({estimatedKgCo2e.toFixed(2)} kgCOâ‚‚e)
                             </span>
                         </div>
                         <p className="font-sans text-[11px] text-slate-500 tabular-nums">
-                            Applied Factor Rate: {kgFactorRate.toFixed(5)} kgCO₂e / {activeUnitSymbol} [DEFRA Standard]
+                            Applied Factor Rate: {kgFactorRate.toFixed(5)} kgCOâ‚‚e / {activeUnitSymbol} [DEFRA Standard]
                         </p>
                     </div>
 
@@ -557,5 +559,6 @@ export function Category9FormModal({
                 </form>
             </div>
         </div>
+        </Portal>
     );
 }

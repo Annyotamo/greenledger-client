@@ -9,9 +9,10 @@ import type { CBAMInstallationGood } from "@/lib/cbam/types";
 
 interface CBAMGoodsSummaryTableProps {
     goods: CBAMInstallationGood[];
+    canWrite?: boolean;
 }
 
-export function CBAMGoodsSummaryTable({ goods }: CBAMGoodsSummaryTableProps) {
+export function CBAMGoodsSummaryTable({ goods, canWrite = true }: CBAMGoodsSummaryTableProps) {
     if (!goods || goods.length === 0) {
         return (
             <Card className="p-6 border-outline-variant/60">
@@ -22,11 +23,13 @@ export function CBAMGoodsSummaryTable({ goods }: CBAMGoodsSummaryTableProps) {
                             Declared Produced Goods (G1..G10)
                         </h3>
                     </div>
-                    <Link href="/tenant-cbam/installation">
-                        <Button variant="secondary" size="sm" className="font-sans text-xs">
-                            Add Goods
-                        </Button>
-                    </Link>
+                    {canWrite && (
+                        <Link href="/tenant-cbam/installation">
+                            <Button variant="secondary" size="sm" className="font-sans text-xs">
+                                Add Goods
+                            </Button>
+                        </Link>
+                    )}
                 </div>
                 <p className="font-sans text-xs text-slate-500 text-center py-6">
                     No produced goods declared for this installation yet. Declare up to 10 goods (G1..G10) in Sheet A_InstData.
@@ -50,12 +53,14 @@ export function CBAMGoodsSummaryTable({ goods }: CBAMGoodsSummaryTableProps) {
                     </div>
                 </div>
 
-                <Link href="/tenant-cbam/installation">
-                    <Button variant="secondary" size="sm" className="gap-1 font-sans text-xs font-semibold">
-                        <MaterialIcon name="tune" size="xs" />
-                        <span>Manage Goods</span>
-                    </Button>
-                </Link>
+                {canWrite && (
+                    <Link href="/tenant-cbam/installation">
+                        <Button variant="secondary" size="sm" className="gap-1 font-sans text-xs font-semibold">
+                            <MaterialIcon name="tune" size="xs" />
+                            <span>Manage Goods</span>
+                        </Button>
+                    </Link>
+                )}
             </div>
 
             <div className="overflow-x-auto rounded-lg border border-outline-variant/40">

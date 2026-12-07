@@ -20,6 +20,7 @@ import {
 import { useCarTypes } from "@/lib/scope3/travel/hooks";
 import { FormDocumentAttachmentField } from "@/components/scope3/documents/FormDocumentAttachmentField";
 import { PendingDocumentAttachment } from "@/lib/scope3/documents/types";
+import { Portal } from "@/components/ui/portal";
 
 interface Category7FormModalProps {
     isOpen: boolean;
@@ -221,6 +222,7 @@ export function Category7FormModal({
     const busy = isSubmitting || submitting;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto font-sans">
             <div
                 className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity"
@@ -485,5 +487,6 @@ export function Category7FormModal({
                 </form>
             </div>
         </div>
+        </Portal>
     );
 }

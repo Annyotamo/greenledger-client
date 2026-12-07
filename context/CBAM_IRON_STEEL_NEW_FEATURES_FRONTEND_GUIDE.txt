@@ -1,0 +1,971 @@
+================================================================================
+GREENLEDGER ESG SERVER — EU CBAM (IRON & STEEL) NEW FEATURES FRONTEND GUIDE
+================================================================================
+Target Audience : Frontend AI Agent / Frontend Engineering Team
+API Base Prefix : /api/v1/tenant/cbam
+Template Target : EU CBAM Communication Template (v2.1.1) — Iron & Steel Sector
+Last Verified   : 2026-12-07 (Verified live 53/53 CBAM endpoints against PostgreSQL)
+
+================================================================================
+IMPORTANT SCOPE NOTICE (READ FIRST)
+================================================================================
+This document contains ONLY the NEW Phase 1–6 feature additions, new sheets,
+new endpoints, schema extensions, Leontief SEE matrix endpoints, and multi-sheet
+Excel export upgrades built for the Iron & Steel CBAM module.
+
+It DOES NOT repeat the previously documented "[Existing CBAM Areas That Need
+Fixes or Hardening]" changes (country canonicalization, 1-active-installation
+lifecycle, A_InstData/B_EmInst hardening, IPCC NCV fallback, etc.), which have
+already been integrated on the frontend.
+
+Where an existing endpoint received a NEW optional field or new enum option
+(such as Installation M13/M16 fields, Catalog `only_customs_declarable`, or
+Source Streams `Process emissions` + `conversion_factor`), ONLY that new delta
+and full contract context is called out clearly.
+
+================================================================================
+1. GLOBAL CONVENTIONS, AUTH, RBAC & NUMERIC SERIALIZATION
+================================================================================
+1.1 Response Envelope
+All JSON endpoints return the standard `APIResponse<T>` wrapper:
+  {
+    "success": boolean,          // true for 2xx, false otherwise
+    "status_code": number,
+    "message": string,
+    "data": T | null,
+    "error": {
+      "error_code": string,
+      "detail": string | null,
+      "validation": Array<{
+        "location": string,
+        "location_parts": string[],
+        "position": any,
+        "message": string,
+        "type": string,
+        "expected": any,
+        "context": Record<string, any>
+      }> | null
+    } | null,
+    "method": string,
+    "path": string,
+    "timestamp": string          // ISO-8601 UTC
+  }
+Note: `GET /export-excel` streams raw binary `.xlsx` bytes on HTTP 200 and returns
+JSON `APIResponse<null>` on errors (401/403/404/422/500).
+
+1.2 Numeric Serialization (`CBAMNum`)
+Backend calculations run in exact Python `Decimal` and serialize via Pydantic
+`CBAMNum` as JSON `number` (`float`). Request payloads accept JSON `number` or
+numeric strings (e.g. `100.5` or `"100.5"`).
+
+1.3 RBAC Permissions (`FeatureKey.CBAM`)
+- READ endpoints (`GET *` and stateless `POST .../preview` / `.../calculate-preview`):
+  Require `FeatureKey.CBAM` read access (`AUDITOR` role is ALLOWED).
+- WRITE endpoints (`POST`, `PUT`, `DELETE`, excluding stateless previews):
+  Require `FeatureKey.CBAM` write access (`AUDITOR` role receives `403 FORBIDDEN`).
+- Frontend UI Rule: For `AUDITOR` users, disable/hide all Save, Create, Edit,
+  Bulk Save, Delete, and Auto-Verify/Mutation actions, while keeping Preview
+  calculators, Reports, Leontief Summaries, and Excel Export enabled.
+
+================================================================================
+2. TYPESCRIPT INTERFACES (COPY INTO FRONTEND TYPES MODULE)
+================================================================================
+
+// -----------------------------------------------------------------------------
+// Phase 1: Catalog Extensions
+// -----------------------------------------------------------------------------
+export interface CBAMQualifyingParamField {
+  key: string;                 // e.g. "pct_mn", "reducing_agent", "t_scrap_per_t_steel"
+  label: string;               // e.g. "% Mn", "The main reducing agent of the precursor, if known"
+  type: "decimal" | "enum" | "string" | "percent" | "non_negative_decimal";
+  unit?: string | null;        // "%" | "t/t"
+  min?: number | null;         // e.g. 0
+  max?: number | null;         // e.g. 100 or null
+  max_length?: number | null;  // e.g. 100 for "steel_mill_id"
+  options?: string[];          // present when type === "enum"
+  required: boolean;           // false (optional transitional composition fields)
+}
+
+// New fields added onto existing Category summary/detail items:
+export interface CBAMCategorySummaryDelta {
+  qualifying_parameters_schema: CBAMQualifyingParamField[];
+  default_see_values: Record<string, any> | null;
+}
+
+// New fields added onto existing CBAMCNCodeDetail & CBAMSpecificationOption:
+export interface CBAMCNCodeExtension {
+  unspaced_cn_code: string;        // e.g. "72061000" (used in Summary_Products)
+  cn_level: 4 | 6 | 8;             // 4=HS heading, 6=subheading, 8=declarable CN
+  is_customs_declarable: boolean;  // true ONLY when cn_level === 8
+}
+
+export interface CBAMCurrencyOption {
+  code: string; // ISO 4217 3-letter uppercase e.g. "EUR", "INR", "USD"
+  name: string; // e.g. "Euro", "Indian Rupee", "US Dollar"
+}
+
+export interface CBAMCurrenciesResponse {
+  total: number; // 167
+  currencies: CBAMCurrencyOption[];
+}
+
+export interface CBAMConstantsResponse {
+  data_quality_options: string[];
+  default_justification_options: string[];
+  data_verification_options: string[];
+  electricity_ef_sources: string[];
+  precursor_source_options: string[];    // ["Measured", "Default", "Unknown"]
+  reducing_agent_options: string[];      // ["Coal or coke", "Natural gas", "Biogas", "Hydrogen"]
+  carbon_price_types: string[];
+  rebate_types: string[];
+  cems_gas_types: Array<"CO2" | "N2O">;
+  monitoring_approaches: Array<"Combustion" | "Process emissions" | "Mass Balance">;
+  ef_natural_gas_tco2_per_tj: number;        // 56.1
+  waste_gas_export_credit_factor: number;    // 0.667
+  gwp_n2o: number;                           // 265.0
+  chp_default_heat_efficiency: number;       // 0.55
+  chp_default_elec_efficiency: number;       // 0.25
+  chp_ref_heat_efficiency: number;           // 0.88
+  chp_ref_elec_efficiency: number;           // 0.442
+}
+
+// -----------------------------------------------------------------------------
+// Phase 2A: Source Streams Delta (Process emissions)
+// -----------------------------------------------------------------------------
+export type CBAMStreamMethod = "Combustion" | "Process emissions" | "Mass Balance";
+
+export interface CBAMSourceStreamPhase2Delta {
+  // Send conversion_factor (0..100, default 100) when method === "Process emissions".
+  // Ignored or kept at 100 for other methods.
+  conversion_factor?: number | null;
+}
+
+// -----------------------------------------------------------------------------
+// Phase 2B: Sheet B Section (c) — CEMS Sources (Slots 1..10)
+// -----------------------------------------------------------------------------
+export type CBAMCEMSGasType = "CO2" | "N2O";
+
+export interface CBAMCEMSSourceInput {
+  slot_number?: number | null;               // 1..10; auto-assigned if omitted on POST
+  name: string;                              // min 1, max 255
+  ghg_type: CBAMCEMSGasType;                 // default "CO2"
+  biomass_fraction: number;                  // 0..100 (%), default 0
+  hourly_ghg_conc_g_per_nm3: number;         // > 0
+  hours_operating: number;                   // > 0
+  hourly_flue_gas_flow_1000nm3_per_h: number;// > 0
+}
+
+export interface CBAMCEMSSourceUpdate {
+  slot_number?: number | null;               // 1..10
+  name?: string | null;
+  ghg_type?: CBAMCEMSGasType | null;
+  biomass_fraction?: number | null;          // 0..100
+  hourly_ghg_conc_g_per_nm3?: number | null; // > 0
+  hours_operating?: number | null;           // > 0
+  hourly_flue_gas_flow_1000nm3_per_h?: number | null; // > 0
+}
+
+export interface CBAMCEMSSourcePreviewResponse {
+  ghg_type: CBAMCEMSGasType;
+  annual_flue_gas_1000nm3: number;
+  gwp_factor: number;                        // 1 for CO2, 265 for N2O
+  fossil_co2e_emissions: number;
+  biomass_co2e_emissions: number;
+}
+
+export interface CBAMCEMSSourceResponse extends CBAMCEMSSourcePreviewResponse {
+  id: string;
+  installation_id: string;
+  slot_number: number;                       // 1..10
+  name: string;
+  biomass_fraction: number;
+  hourly_ghg_conc_g_per_nm3: number;
+  hours_operating: number;
+  hourly_flue_gas_flow_1000nm3_per_h: number;
+  created_at: string;
+  updated_at: string;
+}
+
+// -----------------------------------------------------------------------------
+// Phase 2C: Sheet C — Emissions & Energy Balance
+// -----------------------------------------------------------------------------
+export interface CBAMEmissionsEnergyUpdate {
+  // Section 1: Fuel Balance (TJ) — all >= 0, optional
+  manual_total_fuel_input_tj?: number | null;
+  direct_fuel_cbam_tj?: number | null;
+  fuel_for_electricity_tj?: number | null;
+  direct_fuel_non_cbam_tj?: number | null;
+
+  // Section 2(a): GHG Balance overrides & Indirect Emissions (tCO2e) — all >= 0, optional
+  manual_co2_tco2e?: number | null;
+  manual_biomass_tco2e?: number | null;
+  manual_n2o_tco2e?: number | null;
+  total_indirect_emissions_tco2e?: number | null;
+
+  // Section 2(c): QA dropdowns (values from GET /catalog/constants)
+  predominant_data_quality?: string | null;
+  default_values_justification?: string | null; // REQUIRED if predominant_data_quality is Commission default option
+  quality_assurance?: string | null;
+}
+
+export interface CBAMEmissionsEnergyResponse {
+  installation_id: string;
+  id: string | null; // null before first PUT
+
+  // Section 1: Fuel balance (TJ)
+  auto_total_fuel_input_tj: number;
+  manual_total_fuel_input_tj: number | null;
+  effective_total_fuel_input_tj: number;
+  direct_fuel_cbam_tj: number | null;
+  fuel_for_electricity_tj: number | null;
+  direct_fuel_non_cbam_tj: number | null;
+  rest_fuel_tj: number;
+
+  // Section 2(a): GHG balance (tCO2e)
+  auto_co2_tco2e: number;
+  auto_biomass_tco2e: number;
+  auto_n2o_tco2e: number;
+  manual_co2_tco2e: number | null;
+  manual_biomass_tco2e: number | null;
+  manual_n2o_tco2e: number | null;
+  effective_co2_tco2e: number;
+  effective_biomass_tco2e: number;
+  effective_n2o_tco2e: number;
+  total_direct_emissions_tco2e: number;
+  total_indirect_emissions_tco2e: number | null;
+  total_emissions_tco2e: number;
+
+  // Section 2(b): Breakdown by monitoring methodology (tCO2e)
+  calculation_based_tco2e: number;
+  measurement_based_tco2e: number;
+  other_residual_tco2e: number;
+
+  // Section 2(c): Data quality & QA
+  predominant_data_quality: string | null;
+  default_values_justification: string | null;
+  quality_assurance: string | null;
+
+  updated_at: string | null;
+}
+
+export interface CBAMEmissionsEnergyPrefillResponse {
+  reporting_period_id: string | null;
+  fuel_activity_count: number;
+  electricity_activity_count: number;
+  suggested_scope1_tco2e: number;
+  suggested_scope2_tco2e: number;
+  suggested_electricity_mwh: number;
+}
+
+// -----------------------------------------------------------------------------
+// Phase 3: Sheet D (Processes P1..P10) & Sheet E (Purchased Precursors PP1..PP20)
+// -----------------------------------------------------------------------------
+export interface CBAMRouteAmountItem {
+  route_name: string;     // min 1, max 255
+  amount_tonnes: number;  // >= 0
+}
+
+export interface CBAMProcessAllocationItem {
+  target_process_id: string; // "P1".."P10"
+  amount_tonnes: number;     // >= 0
+}
+
+export interface CBAMProcessEmissionDataInput {
+  route_production_amounts?: CBAMRouteAmountItem[];        // max 8 routes
+  produced_for_market_tonnes?: number;                     // >= 0, default 0
+  consumed_in_other_processes?: CBAMProcessAllocationItem[]; // max 9 targets
+  consumed_for_non_cbam_tonnes?: number;                   // >= 0, default 0
+
+  measurable_heat_applicable?: boolean;                    // default false
+  waste_gases_applicable?: boolean;                        // default false
+
+  directly_attributable_emissions_tco2e?: number;          // >= 0, default 0
+
+  heat_imported_tj?: number;                               // >= 0, default 0
+  heat_exported_tj?: number;                               // >= 0, default 0
+  heat_imported_ef_tco2_per_tj?: number;                   // >= 0, default 0
+  heat_exported_ef_tco2_per_tj?: number;                   // >= 0, default 0
+
+  waste_gas_imported_tj?: number;                          // >= 0, default 0
+  waste_gas_exported_tj?: number;                          // >= 0, default 0
+  waste_gas_imported_ef_tco2_per_tj?: number | null;       // >= 0, optional
+  waste_gas_exported_ef_tco2_per_tj?: number | null;       // >= 0, optional
+
+  electricity_consumed_mwh?: number;                       // >= 0, default 0
+  electricity_ef_tco2_per_mwh?: number;                    // >= 0, default 0
+  electricity_ef_source?: string | null;                   // one of CBAMConstants.electricity_ef_sources
+
+  electricity_exported_mwh?: number;                       // >= 0, default 0
+  electricity_exported_ef_tco2_per_mwh?: number;           // >= 0, default 0
+}
+
+export interface CBAMProcessEmissionBulkItem extends CBAMProcessEmissionDataInput {
+  process_id: string; // "P1".."P10"
+}
+
+export interface CBAMProcessEmissionBulkUpdate {
+  processes: CBAMProcessEmissionBulkItem[]; // 1..10 items
+}
+
+export interface CBAMProcessEmissionDataResponse {
+  id: string | null;
+  installation_id: string;
+  process_ref_id: string;
+  process_id: string;
+  process_name: string;
+  target_category_id: string;
+  target_category_name: string | null;
+  boundary_mode: string;
+
+  route_production_amounts: CBAMRouteAmountItem[];
+  total_production_tonnes: number;
+  produced_for_market_tonnes: number;
+  market_share_pct: number;
+  consumed_in_other_processes: CBAMProcessAllocationItem[];
+  consumed_for_non_cbam_tonnes: number;
+  control_balance_tonnes: number;   // 0 when 100% of production is allocated
+
+  measurable_heat_applicable: boolean;
+  waste_gases_applicable: boolean;
+  indirect_emissions_applicable: boolean;
+
+  directly_attributable_emissions_tco2e: number;
+  heat_imported_tj: number;
+  heat_exported_tj: number;
+  heat_imported_ef_tco2_per_tj: number;
+  heat_exported_ef_tco2_per_tj: number;
+  net_heat_emissions_tco2e: number;
+
+  waste_gas_imported_tj: number;
+  waste_gas_exported_tj: number;
+  waste_gas_imported_ef_tco2_per_tj: number | null;
+  waste_gas_exported_ef_tco2_per_tj: number | null;
+  net_waste_gas_emissions_tco2e: number;
+
+  electricity_consumed_mwh: number;
+  electricity_ef_tco2_per_mwh: number;
+  electricity_ef_source: string | null;
+  electricity_exported_mwh: number;
+  electricity_exported_ef_tco2_per_mwh: number;
+  electricity_exported_credit_tco2e: number;
+
+  attributed_direct_emissions_tco2e: number;
+  attributed_indirect_emissions_tco2e: number;
+  updated_at: string | null;
+}
+
+export interface CBAMPurchasedPrecursorDataInput {
+  route_purchased_amounts?: CBAMRouteAmountItem[];     // max 8 routes
+  consumed_in_processes?: CBAMProcessAllocationItem[]; // max 10 processes
+  consumed_other_tonnes?: number;                      // >= 0, default 0
+
+  see_direct_tco2e_per_t?: number;                     // >= 0, default 0
+  see_direct_source?: "Measured" | "Default" | "Unknown"; // default "Default"
+
+  specific_electricity_mwh_per_t?: number;             // >= 0, default 0
+  elec_cons_source?: "Measured" | "Default" | "Unknown";  // default "Default"
+
+  electricity_ef_tco2_per_mwh?: number;                // >= 0, default 0
+  electricity_ef_source?: string;                      // default "D.4.1" (from electricity_ef_sources)
+
+  default_values_justification?: string | null;        // REQUIRED unless BOTH sources === "Measured"
+}
+
+export interface CBAMPurchasedPrecursorBulkItem extends CBAMPurchasedPrecursorDataInput {
+  precursor_id: string; // "PP1".."PP20"
+}
+
+export interface CBAMPurchasedPrecursorBulkUpdate {
+  precursors: CBAMPurchasedPrecursorBulkItem[]; // 1..20 items
+}
+
+export interface CBAMPurchasedPrecursorDataResponse {
+  id: string | null;
+  installation_id: string;
+  precursor_ref_id: string;
+  precursor_id: string;
+  precursor_name: string;
+  category_id: string;
+  category_name: string | null;
+  country_code: string;
+
+  route_purchased_amounts: CBAMRouteAmountItem[];
+  total_purchased_tonnes: number;
+  consumed_in_processes: CBAMProcessAllocationItem[];
+  consumed_other_tonnes: number;
+  control_balance_tonnes: number;
+
+  see_direct_tco2e_per_t: number;
+  see_direct_source: "Measured" | "Default" | "Unknown";
+  specific_electricity_mwh_per_t: number;
+  elec_cons_source: "Measured" | "Default" | "Unknown";
+  electricity_ef_tco2_per_mwh: number;
+  electricity_ef_source: string;
+  see_indirect_tco2e_per_t: number;
+  default_values_justification: string | null;
+  updated_at: string | null;
+}
+
+// -----------------------------------------------------------------------------
+// Phase 4: Sheet F — CHP Tool & Carbon Price Due Preview
+// -----------------------------------------------------------------------------
+export interface CBAMCHPUnitInput {
+  unit_name?: string;                 // default "CHP Unit"
+  fuel_input_tj?: number | null;      // >= 0
+  heat_output_tj?: number | null;     // >= 0
+  electricity_output_mwh?: number | null; // >= 0
+  fuel_emissions_tco2?: number | null;    // >= 0
+  flue_gas_cleaning_tco2?: number | null; // >= 0
+  default_heat_efficiency?: number;   // (0, 1], default 0.55
+  default_elec_efficiency?: number;   // (0, 1], default 0.25
+  ref_heat_efficiency?: number;       // (0, 1.5], default 0.88
+  ref_elec_efficiency?: number;       // (0, 1.5], default 0.442
+}
+
+export interface CBAMCHPUnitResponse {
+  id: string | null;
+  installation_id: string | null;
+  unit_index: 1 | 2;
+  unit_name: string;
+  fuel_input_tj: number | null;
+  heat_output_tj: number | null;
+  electricity_output_mwh: number | null;
+  electricity_output_tj: number | null;
+  fuel_emissions_tco2: number | null;
+  flue_gas_cleaning_tco2: number | null;
+  total_chp_emissions_tco2: number | null;
+  default_heat_efficiency: number;
+  default_elec_efficiency: number;
+  ref_heat_efficiency: number;
+  ref_elec_efficiency: number;
+  eta_heat: number | null;
+  eta_elec: number | null;
+  eta_total: number | null;
+  emissions_heat_tco2: number | null;
+  ef_heat_tco2_per_tj: number | null;
+  emissions_elec_tco2: number | null;
+  ef_elec_tco2_per_tj: number | null;
+  ef_elec_tco2_per_mwh: number | null;
+  fuel_heat_tj: number | null;
+  fuel_elec_tj: number | null;
+  updated_at: string | null;
+}
+
+export interface CBAMCarbonPricePreviewRequest {
+  currency_code: string; // 3-letter ISO 4217 from GET /catalog/currencies
+  items: Array<{
+    identifier?: string | null;
+    see_total_tco2e_per_t: number;  // >= 0
+    covered_share_pct?: number;     // 0..100, default 100
+    carbon_price_per_tco2e: number; // >= 0
+    rebate_per_tco2e?: number;      // >= 0, default 0
+  }>; // 1..30 items
+}
+
+export interface CBAMCarbonPricePreviewResponse {
+  currency_code: string;
+  currency_name: string;
+  items: Array<{
+    identifier: string | null;
+    see_total_tco2e_per_t: number;
+    covered_share_pct: number;
+    covered_emissions_tco2e_per_t: number;
+    carbon_price_per_tco2e: number;
+    rebate_per_tco2e: number;
+    gross_cp_per_t_good: number;
+    rebate_per_t_good: number;
+    net_cp_due_per_t_good: number;
+    net_cp_due_per_tco2e: number;
+  }>;
+}
+
+// -----------------------------------------------------------------------------
+// Phase 5: Installation Delta, Summary_Processes, Summary_Products, Summary_Comm
+// -----------------------------------------------------------------------------
+export interface CBAMInstallationSummaryFieldsDelta {
+  // Optional on CBAMInstallationCreate / CBAMInstallationUpdate / Response:
+  carbon_price_instrument_description?: string | null; // Summary_Processes!M13 (max 1000)
+  additional_information?: string | null;              // Summary_Processes!M16 (max 2000)
+}
+
+export interface CBAMProcessSEEResponse {
+  process_ref_id: string;
+  process_id: string;
+  process_name: string;
+  category_id: string;
+  category_name: string | null;
+  boundary_mode: string;
+  total_production_tonnes: number;
+  produced_for_market_tonnes: number;
+  market_share_pct: number;
+  se_direct_tco2e_per_t: number;
+  se_indirect_tco2e_per_t: number;
+  see_direct_tco2e_per_t: number;
+  see_indirect_tco2e_per_t: number;
+  see_total_tco2e_per_t: number;
+  embedded_electricity_mwh_per_t: number;
+  default_value_share_pct: number;
+}
+
+export interface CBAMReconciliationResponse {
+  sheet_c_direct_total_tco2e: number;
+  sheet_d_direct_total_tco2e: number;
+  direct_difference_tco2e: number;
+  sheet_c_indirect_total_tco2e: number;
+  sheet_d_indirect_total_tco2e: number;
+  indirect_difference_tco2e: number;
+  is_reconciled: boolean; // true when |direct_diff| <= 0.01 && |indirect_diff| <= 0.01
+}
+
+export interface CBAMSummaryProcessesResponse {
+  installation_id: string;
+  carbon_price_instrument_description: string | null;
+  additional_information: string | null;
+  processes: CBAMProcessSEEResponse[];
+  reconciliation: CBAMReconciliationResponse;
+}
+
+export interface CBAMProductDeclarationInput {
+  slot_index?: number | null;                          // 1..100; auto-assigned on POST if omitted
+  process_id: string;                                  // "P1".."P10"
+  cn_code_id: string;                                  // UUID of 8-digit is_customs_declarable=true CN
+  product_name: string;                                // 1..255
+  qualifying_parameters?: Record<string, any>;         // validated vs category qualifying_parameters_schema
+  carbon_price_currency?: string | null;               // 3-letter ISO 4217 from GET /catalog/currencies
+  carbon_price_covered_share_pct?: number;             // 0..100, default 100
+  carbon_price_per_tco2e?: number | null;              // >= 0
+  carbon_price_rebate_per_tco2e?: number | null;       // >= 0
+  carbon_price_instrument_description?: string | null; // max 1000
+}
+
+export interface CBAMProductDeclarationResponse {
+  id: string;
+  installation_id: string;
+  slot_index: number;
+  process_ref_id: string;
+  process_id: string;
+  process_name: string;
+  process_formatted_name: string; // e.g. "P2 (BOF Crude Steel)"
+  cn_code_id: string;
+  cn_code: string;                // e.g. "7206 10 00"
+  unspaced_cn_code: string;       // e.g. "72061000"
+  cn_description: string;
+  category_id: string;
+  category_name: string | null;
+  product_name: string;
+  qualifying_parameters: Record<string, any>;
+  see_direct_tco2e_per_t: number;
+  see_indirect_tco2e_per_t: number;
+  see_total_tco2e_per_t: number;
+  embedded_electricity_mwh_per_t: number;
+  default_value_share_pct: number;
+  carbon_price_currency: string | null;
+  carbon_price_covered_share_pct: number;
+  carbon_price_per_tco2e: number | null;
+  carbon_price_rebate_per_tco2e: number | null;
+  net_carbon_price_due_per_t_good: number | null;
+  carbon_price_instrument_description: string | null;
+  updated_at: string | null;
+}
+
+export interface CBAMSummaryCommunicationResponse {
+  installation_id: string;
+  installation_name_english: string;
+  country: string;
+  unlocode: string;
+  start_date: string;
+  end_date: string;
+  data_quality_statement: string | null;
+  default_values_justification: string | null;
+  data_verification_status: string | null;
+  summary_processes: CBAMSummaryProcessesResponse;
+  products: CBAMProductDeclarationResponse[];
+}
+
+================================================================================
+3. COMPLETE API REFERENCE — NEW PHASE 1–6 ENDPOINTS & DELTAS
+================================================================================
+
+--------------------------------------------------------------------------------
+3A. PHASE 1 — MASTER CATALOG EXTENSIONS
+--------------------------------------------------------------------------------
+[NEW QUERY PARAM & FIELDS] GET /api/v1/tenant/cbam/catalog/cn-codes
+- Query Parameters:
+  - `category_id` (UUID, optional)
+  - `search` (string, optional — matches spaced `cn_code`, `unspaced_cn_code`, `product_name`, `specification`, or `full_description`)
+  - `only_customs_declarable` (boolean, default `false`)
+    -> CRITICAL FOR SUMMARY_PRODUCTS: Pass `only_customs_declarable=true` when
+       populating the CN Code selector on the Product Declaration modal, so
+       4-digit headings / 6-digit subheadings (which the backend rejects on POST
+       /products) are never offered as selectable commodities!
+  - `limit` (int, `1..500`, default `100`), `offset` (int, `>= 0`, default `0`).
+    -> Total seeded Iron & Steel CN codes = `629` (`478` 8-digit customs-declarable).
+       Paginate with `limit=500, offset=0` and `offset=500` if loading all.
+- New Response Fields on each CN Code object:
+  `unspaced_cn_code` (string), `cn_level` (4|6|8), `is_customs_declarable` (boolean).
+
+[NEW FIELDS] GET /api/v1/tenant/cbam/catalog/categories
+- Seeded Iron & Steel Categories (`sector="Iron and Steel"`):
+  1. `Sintered Ore` (`slug="sintered_ore"`) — 1 CN code
+  2. `Alloys (FeMn, FeCr, FeNi)` (`slug="alloys_femn_fecr_feni"`) — 12 CN codes
+  3. `Pig iron` (`slug="pig_iron"`) — 10 CN codes
+  4. `Direct reduced iron (DRI)` (`slug="direct_reduced_iron"`) — 3 CN codes
+  5. `Crude steel` (`slug="crude_steel"`) — 50 CN codes
+  6. `Iron or steel products` (`slug="iron_or_steel_products"`) — 553 CN codes
+- Each item now includes `qualifying_parameters_schema: CBAMQualifyingParamField[]`
+  and `default_see_values`.
+
+[NEW] GET /api/v1/tenant/cbam/catalog/currencies
+- RBAC: READ on `cbam`
+- Query: `search` (optional, filters by 3-letter ISO code or currency name)
+- Response (`200`): `CBAMCurrenciesResponse` (167 ISO 4217 currencies from `c_CodeLists`).
+
+[NEW] GET /api/v1/tenant/cbam/catalog/constants
+- RBAC: READ on `cbam`
+- Response (`200`): `CBAMConstantsResponse`
+- Frontend Usage: Call once on CBAM module mount and cache! Populate ALL Sheet C,
+  Sheet D, Sheet E, Sheet F, and Summary_Products dropdowns directly from this
+  endpoint rather than hardcoding EU option strings in frontend code.
+
+--------------------------------------------------------------------------------
+3B. PHASE 2 — SHEET B (PROCESS EMISSIONS + CEMS) & SHEET C (EMISSIONS & ENERGY)
+--------------------------------------------------------------------------------
+1) Source Streams Delta (`/installation/{installation_id}/source-streams*`):
+   - `method` enum now accepts `"Process emissions"` in addition to `"Combustion"`
+     and `"Mass Balance"`.
+   - New optional field `conversion_factor` (`number` 0..100, default `100`) for
+     `"Process emissions"`, representing Sheet `B_EmInst` Column `P` (`ConvF %`).
+   - Backend rules for `"Process emissions"`:
+     - `activity_data` MUST be positive (`> 0`).
+     - Requires either `ipcc_fuel_id` OR (`emission_factor` + `emission_factor_unit`).
+     - Supports `'t'` with `'tCO2/t'` or `'tCO2/TJ'` (requires `ncv`), and `'1000Nm3'`
+       with `'tCO2/1000Nm3'` or `'tCO2/TJ'` (requires `ncv`).
+     - Formula: `total = AD * EF * (conversion_factor / 100)`, split into
+       `fossil_co2_emissions` and `biomass_co2_emissions` by `biomass_fraction`.
+
+2) CEMS Sources (`/installation/{installation_id}/cems-sources*`):
+   Slot Capacity: `1..10` per installation (Sheet `B_EmInst` Section c, Rows 113..122).
+   Note: Path parameter is `cems_id` (UUID). Preview path is `/calculate-preview`.
+
+   [NEW] GET /api/v1/tenant/cbam/installation/{installation_id}/cems-sources
+   - RBAC: READ. Response (`200`): `CBAMCEMSSourceResponse[]` ordered by `slot_number`.
+
+   [NEW] POST /api/v1/tenant/cbam/installation/{installation_id}/cems-sources/calculate-preview
+   - RBAC: READ (stateless preview, works for AUDITOR).
+   - Request: `CBAMCEMSSourceInput` (excluding `slot_number`).
+   - Response (`200`): `CBAMCEMSSourcePreviewResponse`:
+     - `annual_flue_gas_1000nm3 = hours_operating * hourly_flue_gas_flow_1000nm3_per_h`
+     - `gwp_factor = 1` (`CO2`) or `265` (`N2O`)
+     - `fossil_co2e_emissions`, `biomass_co2e_emissions`.
+
+   [NEW] POST /api/v1/tenant/cbam/installation/{installation_id}/cems-sources
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Request: `CBAMCEMSSourceCreate` (`slot_number` optional 1..10).
+   - Response (`201 Created`): `CBAMCEMSSourceResponse`.
+   - Errors:
+     - `404 CBAM_INSTALLATION_NOT_FOUND`
+     - `409 CBAM_CEMS_SLOT_CONFLICT` (explicit slot already occupied)
+     - `422 CBAM_CEMS_SLOT_CAPACITY_EXCEEDED` (all 10 slots full)
+
+   [NEW] GET /api/v1/tenant/cbam/installation/{installation_id}/cems-sources/{cems_id}
+   - RBAC: READ. Response (`200`): `CBAMCEMSSourceResponse`. Errors: `404 CBAM_CEMS_SOURCE_NOT_FOUND`.
+
+   [NEW] PUT /api/v1/tenant/cbam/installation/{installation_id}/cems-sources/{cems_id}
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Request: `CBAMCEMSSourceUpdate` (partial update allowed, recomputes emissions server-side).
+   - Response (`200`): `CBAMCEMSSourceResponse`.
+   - Errors: `404 CBAM_CEMS_SOURCE_NOT_FOUND`, `409 CBAM_CEMS_SLOT_CONFLICT`.
+
+   [NEW] DELETE /api/v1/tenant/cbam/installation/{installation_id}/cems-sources/{cems_id}
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Response (`200`): `data: null`. Errors: `404 CBAM_CEMS_SOURCE_NOT_FOUND`.
+
+3) Sheet `C_Emissions&Energy` (`/installation/{installation_id}/emissions-energy*`):
+   [NEW] GET /api/v1/tenant/cbam/installation/{installation_id}/emissions-energy
+   - RBAC: READ.
+   - Always succeeds (`200`) for an existing installation even before the user
+     saves Sheet C: returns live auto-aggregated totals from Sheet B (`SourceStreams`
+     + `CEMSSources`) alongside saved overrides (or `null` overrides and `id: null`).
+
+   [NEW] PUT /api/v1/tenant/cbam/installation/{installation_id}/emissions-energy
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Request: `CBAMEmissionsEnergyUpdate`.
+   - Important Cross-Field Validations (`422`):
+     1. If `predominant_data_quality === "Mostly default values provided by the European Commission"`,
+        then `default_values_justification` MUST be non-empty (`VALIDATION_ERROR`).
+     2. Sum of `direct_fuel_cbam_tj + fuel_for_electricity_tj + direct_fuel_non_cbam_tj`
+        cannot exceed `effective_total_fuel_input_tj` (`CBAM_VALIDATION_ERROR`, `rest_fuel_tj` >= 0).
+     3. All strings in QA fields must match `GET /catalog/constants` options (`422 VALIDATION_ERROR`).
+   - Response (`200`): `CBAMEmissionsEnergyResponse`.
+
+   [NEW] GET /api/v1/tenant/cbam/installation/{installation_id}/emissions-energy/prefill-from-activities
+   - RBAC: READ.
+   - Behavior: Non-destructive helper! Queries the installation's linked
+     `reporting_period_id` for existing `FuelActivity` and `ElectricityActivity`
+     records and returns `CBAMEmissionsEnergyPrefillResponse` (`suggested_scope1_tco2e`,
+     `suggested_scope2_tco2e`, `suggested_electricity_mwh`, and counts).
+   - Frontend UX Tip: Show an optional "Import Suggested Scope 1/2 from GHG Activities"
+     banner/button on Sheet C that pre-populates form inputs without auto-saving
+     until the user confirms and clicks Save.
+
+--------------------------------------------------------------------------------
+3C. PHASE 3 — SHEET D (PROCESSES) & SHEET E (PURCHASED PRECURSORS)
+--------------------------------------------------------------------------------
+1) Sheet `D_Processes` (`/installation/{installation_id}/processes-data*`):
+   Note: Only `process_id` slots (`"P1".."P10"`) already configured on the
+   installation (`installation.processes`) can be updated here.
+
+   [NEW] GET /api/v1/tenant/cbam/installation/{installation_id}/processes-data
+   - RBAC: READ.
+   - Response (`200`): `CBAMProcessEmissionDataResponse[]` (1 item per configured
+     process `P1..P10`; unedited processes return zeroed defaults with `id: null`).
+
+   [NEW] PUT /api/v1/tenant/cbam/installation/{installation_id}/processes-data/{process_id}
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Path Param: `process_id` e.g. `"P1"`..`"P10"` (case-insensitive).
+   - Request: `CBAMProcessEmissionDataInput`.
+   - Response (`200`): `CBAMProcessEmissionDataResponse`.
+   - Key Validations & Calculations:
+     - `control_balance_tonnes = total_production_tonnes - (produced_for_market_tonnes + sum(consumed_in_other_processes) + consumed_for_non_cbam_tonnes)`.
+       Frontend should display a live balance badge (green when `0`, warning when non-zero).
+     - Self-allocation (`target_process_id === process_id`) -> `422 CBAM_VALIDATION_ERROR`.
+     - Unconfigured `target_process_id` -> `422 CBAM_VALIDATION_ERROR`.
+     - Duplicate `route_name` or duplicate `target_process_id` -> `422 VALIDATION_ERROR`.
+     - Regulated waste-gas benchmark formula (when `waste_gases_applicable === true`):
+       `net_waste_gas = waste_gas_imported_tj * 56.1 - waste_gas_exported_tj * 56.1 * 0.667`.
+     - `attributed_direct_emissions_tco2e = directly_attributable + net_heat + net_waste_gas - electricity_exported_credit`.
+     - `attributed_indirect_emissions_tco2e = electricity_consumed_mwh * electricity_ef_tco2_per_mwh`.
+
+   [NEW] PUT /api/v1/tenant/cbam/installation/{installation_id}/processes-data
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Bulk upsert for 1..10 processes (`CBAMProcessEmissionBulkUpdate`: `{ "processes": [...] }`).
+   - Rejects duplicate `process_id` (`422 VALIDATION_ERROR`).
+   - Response (`200`): `CBAMProcessEmissionDataResponse[]`.
+
+2) Sheet `E_PurchPrec` (`/installation/{installation_id}/precursors-data*`):
+   Note: Only `precursor_id` slots (`"PP1".."PP20"`) already configured on the
+   installation (`installation.purchased_precursors`) can be updated here.
+
+   [NEW] GET /api/v1/tenant/cbam/installation/{installation_id}/precursors-data
+   - RBAC: READ.
+   - Response (`200`): `CBAMPurchasedPrecursorDataResponse[]` (1 item per configured
+     `PP1..PP20`; unedited precursors return zeroed defaults with `id: null`).
+
+   [NEW] PUT /api/v1/tenant/cbam/installation/{installation_id}/precursors-data/{precursor_id}
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Path Param: `precursor_id` e.g. `"PP1"`..`"PP20"`.
+   - Request: `CBAMPurchasedPrecursorDataInput`.
+   - Critical Validation (`422 VALIDATION_ERROR`):
+     `default_values_justification` is REQUIRED whenever `see_direct_source !== "Measured"`
+     OR `elec_cons_source !== "Measured"`. (Allowed values come from
+     `GET /catalog/constants -> default_justification_options`.)
+   - Unconfigured `target_process_id` in `consumed_in_processes` -> `422 CBAM_VALIDATION_ERROR`.
+   - Computes `total_purchased_tonnes`, `control_balance_tonnes`, and
+     `see_indirect_tco2e_per_t = specific_electricity_mwh_per_t * electricity_ef_tco2_per_mwh`.
+   - Response (`200`): `CBAMPurchasedPrecursorDataResponse`.
+
+   [NEW] PUT /api/v1/tenant/cbam/installation/{installation_id}/precursors-data
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Bulk upsert for 1..20 precursors (`CBAMPurchasedPrecursorBulkUpdate`: `{ "precursors": [...] }`).
+   - Response (`200`): `CBAMPurchasedPrecursorDataResponse[]`.
+
+--------------------------------------------------------------------------------
+3D. PHASE 4 — SHEET F (CHP TOOL & CARBON PRICE DUE PREVIEW)
+--------------------------------------------------------------------------------
+[NEW] GET /api/v1/tenant/cbam/installation/{installation_id}/tools
+- RBAC: READ.
+- Response (`200`): `{ "chp_units": [CBAMCHPUnitResponse (unit 1), CBAMCHPUnitResponse (unit 2)] }`.
+  Always returns 2 slots (`unit_index: 1` and `2`), even before any PUT.
+
+[NEW] PUT /api/v1/tenant/cbam/installation/{installation_id}/tools/chp/{unit_index}
+- RBAC: WRITE (`403` for `AUDITOR`).
+- Path Param: `unit_index` MUST be `1` or `2` (otherwise `422 CBAM_VALIDATION_ERROR`).
+- Request: `CBAMCHPUnitInput`.
+- Response (`200`): `CBAMCHPUnitResponse` (computes EU CBAM reference efficiency
+  split between measurable heat and electricity using `ref_heat=0.88`, `ref_elec=0.442`,
+  falling back to `0.55` / `0.25` when energy I/O are omitted).
+
+[NEW] POST /api/v1/tenant/cbam/installation/{installation_id}/tools/chp/preview
+- RBAC: READ (stateless preview, works for `AUDITOR`).
+- Request: `CBAMCHPUnitInput`. Response (`200`): `CBAMCHPUnitResponse` (`id: null`).
+
+[NEW] POST /api/v1/tenant/cbam/installation/{installation_id}/tools/carbon-price/preview
+- RBAC: READ (stateless preview, works for `AUDITOR`).
+- Request: `CBAMCarbonPricePreviewRequest` (validates ISO 4217 `currency_code` against
+  all 167 `c_CodeLists` codes — invalid code returns `422 VALIDATION_ERROR`).
+- Response (`200`): `CBAMCarbonPricePreviewResponse`.
+
+--------------------------------------------------------------------------------
+3E. PHASE 5 — INSTALLATION ADDITIONS, LEONTIEF SEE, PRODUCTS & COMMUNICATION
+--------------------------------------------------------------------------------
+1) Installation Header Additions (`POST/PUT/GET /installation*`):
+   - `carbon_price_instrument_description` (`string | null`, maps to `Summary_Processes!M13`)
+   - `additional_information` (`string | null`, maps to `Summary_Processes!M16`)
+
+2) Summary_Processes (Deterministic Leontief SEE Matrix):
+   [NEW] GET /api/v1/tenant/cbam/installation/{installation_id}/summary-processes
+   - RBAC: READ.
+   - Runs pure-`Decimal` Gauss-Jordan `(I - B)^-1` inversion across all internal
+     (`P_i -> P_j`) and purchased (`PP_k -> P_j`) precursor links.
+   - Response (`200`): `CBAMSummaryProcessesResponse` containing per-process
+     `SE(direct)`, `SE(indirect)`, `SEE(direct)`, `SEE(indirect)`, `SEE(total)`,
+     `embedded_electricity_mwh_per_t`, `default_value_share_pct`, AND
+     `reconciliation` (`Sheet C` vs `Sheet D` diff + `is_reconciled` boolean).
+   - Errors:
+     - `422 CBAM_VALIDATION_ERROR` if Sheet D allocations contain a circular/singular
+       cycle that makes `(I - B)` non-invertible! Frontend should show a clear
+       actionable error banner pointing back to Sheet D allocations.
+
+3) Summary_Products (Slots `1..100` per installation):
+   [NEW] GET /api/v1/tenant/cbam/installation/{installation_id}/products
+   - RBAC: READ. Response (`200`): `CBAMProductDeclarationResponse[]` ordered by `slot_index`.
+
+   [NEW] POST /api/v1/tenant/cbam/installation/{installation_id}/products
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Request: `CBAMProductDeclarationInput`.
+   - Response (`201 Created`): `CBAMProductDeclarationResponse`.
+   - Strict Backend Validations (`422 CBAM_VALIDATION_ERROR` unless noted):
+     - `process_id` must be configured on the installation.
+     - `cn_code_id` must exist, must have `is_customs_declarable === true` (8-digit
+       CN code), and `cn_code.category_id` MUST equal `process.target_category_id`.
+     - `qualifying_parameters` keys must belong to the category's
+       `qualifying_parameters_schema` and obey min/max/enum/max_length constraints.
+     - `carbon_price_currency` (if non-null) must be a valid ISO 4217 code (`422 VALIDATION_ERROR`).
+     - Explicit `slot_index` collision or >100 products -> `422 CBAM_VALIDATION_ERROR`.
+
+   [NEW] POST /api/v1/tenant/cbam/installation/{installation_id}/products/bulk
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Request: `{ "products": CBAMProductDeclarationInput[] }` (`1..100` items).
+   - Behavior: Atomically soft-deletes existing active products for the installation
+     and replaces them with the submitted list (slots 1..N or explicit `slot_index`,
+     rejects duplicate `slot_index`).
+   - Response (`200`): `CBAMProductDeclarationResponse[]`.
+
+   [NEW] PUT /api/v1/tenant/cbam/installation/{installation_id}/products/{product_id}
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Request: `CBAMProductDeclarationInput`.
+   - Response (`200`): `CBAMProductDeclarationResponse`.
+
+   [NEW] DELETE /api/v1/tenant/cbam/installation/{installation_id}/products/{product_id}
+   - RBAC: WRITE (`403` for `AUDITOR`).
+   - Response (`200`): `data: null`.
+
+4) Summary_Communication:
+   [NEW] GET /api/v1/tenant/cbam/installation/{installation_id}/summary-communication
+   - RBAC: READ.
+   - Response (`200`): `CBAMSummaryCommunicationResponse` — single-request unified
+     payload combining installation header, Sheet C QA statements, Leontief
+     `summary_processes`, and all declared `products` for final review & sign-off.
+
+--------------------------------------------------------------------------------
+3F. PHASE 6 — UPGRADED MULTI-SHEET EXCEL EXPORT
+--------------------------------------------------------------------------------
+[UPGRADED] GET /api/v1/tenant/cbam/installation/{installation_id}/export-excel
+- Endpoint URL, auth, RBAC (`READ`), and binary XLSX streaming behavior are
+  unchanged (`200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`).
+- Backend Upgrade: Now populates ALL 8 EU CBAM workbook sheets while keeping
+  100% of official template formulas intact:
+  1. `A_InstData` (installation profile, verifier, goods G1..G10, processes P1..P10, PP1..PP20)
+  2. `B_EmInst` Section (a) (Combustion, Mass Balance, and Process emissions incl. ConvF% Col P)
+     + Section (c) CEMS (`R113..R122`)
+  3. `C_Emissions&Energy` (`H16:K16`, `H26:M26`, `H40:H42`)
+  4. `D_Processes` (`P1..P10` 65-row blocks starting `R11`)
+  5. `E_PurchPrec` (`PP1..PP20` 44-row blocks starting `R14`)
+  6. `F_Tools` (CHP Unit 1 `R21..R41` & CHP Unit 2 `R61..R72`)
+  7. `Summary_Processes` (`M13` Carbon price instrument description, `M16` Additional info)
+  8. `Summary_Products` (`R10..R109` process name, 8-digit unspaced CN code, product name,
+     Iron & Steel qualifying parameters `P..Y`, and carbon price / rebate `AL..AX`).
+
+================================================================================
+4. IRON & STEEL METADATA-DRIVEN QUALIFYING PARAMETERS (`Summary_Products`)
+================================================================================
+When a user selects `process_id` (`P1..P10`) in the Product Declaration form,
+look up `process.target_category_id` in the cached `GET /catalog/categories` list
+and dynamically render fields from `category.qualifying_parameters_schema`:
+
+  Category Slug             | Parameter Keys (All Optional; Validated if Present)
+  --------------------------|------------------------------------------------------
+  sintered_ore              | [] (no extra qualifying parameters)
+  alloys_femn_fecr_feni     | pct_mn (0..100%), pct_cr (0..100%), pct_ni (0..100%),
+                            | pct_carbon (0..100%)
+  pig_iron                  | reducing_agent (enum), pct_mn, pct_cr, pct_ni,
+                            | pct_other_alloys (all 0..100%)
+  direct_reduced_iron       | reducing_agent (enum), pct_mn, pct_cr, pct_ni,
+                            | pct_other_alloys (all 0..100%)
+  crude_steel               | reducing_agent (enum), pct_mn, pct_cr, pct_ni,
+                            | pct_other_alloys (all 0..100%),
+                            | t_scrap_per_t_steel (decimal >= 0 t/t),
+                            | pct_pre_consumer_scrap (0..100%)
+  iron_or_steel_products    | reducing_agent (enum), steel_mill_id (string <=100),
+                            | pct_mn, pct_cr, pct_ni, pct_other_alloys,
+                            | pct_other_materials (all 0..100%)
+
+- Enum options for `reducing_agent`:
+  ["Coal or coke", "Natural gas", "Biogas", "Hydrogen"] (also in GET /catalog/constants).
+- Also filter the CN code picker by:
+  `GET /catalog/cn-codes?category_id=${process.target_category_id}&only_customs_declarable=true`
+  so users ONLY pick valid 8-digit customs CN codes belonging to that process's category!
+
+================================================================================
+5. COMPLETE NEW ERROR CODES & FRONTEND HANDLING
+================================================================================
+HTTP | `error.error_code`               | Trigger & Recommended Frontend Handling
+-----|----------------------------------|----------------------------------------------
+403  | FORBIDDEN                        | `AUDITOR` attempted a write action -> keep read-only UI.
+404  | CBAM_CEMS_SOURCE_NOT_FOUND       | CEMS UUID missing/deleted -> refresh list & toast.
+409  | CBAM_CEMS_SLOT_CONFLICT          | Explicit CEMS slot 1..10 taken -> prompt another slot.
+422  | CBAM_CEMS_SLOT_CAPACITY_EXCEEDED | All 10 CEMS slots used -> disable "Add CEMS" CTA.
+422  | CBAM_VALIDATION_ERROR            | Domain rule failure (message has exact fix):
+     |                                  | - Self-allocation or unknown process in Sheet D/E
+     |                                  | - Circular/singular dependency in Leontief matrix
+     |                                  | - Non-customs 4/6-digit CN or wrong category on Product
+     |                                  | - Out-of-range qualifying param (`pct_mn`, etc.)
+     |                                  | - Fuel split exceeds `effective_total_fuel_input_tj`
+     |                                  | - Invalid `unit_index` (must be 1 or 2) for CHP
+422  | VALIDATION_ERROR                 | Pydantic field constraint (`error.validation` array):
+     |                                  | - Missing `default_values_justification` on Sheet C
+     |                                  |   when Commission default data quality selected
+     |                                  | - Missing `default_values_justification` on Sheet E
+     |                                  |   unless BOTH sources === "Measured"
+     |                                  | - Unsupported ISO 4217 currency code
+     |                                  | - Negative quantities / percentages outside 0..100
+
+================================================================================
+6. RECOMMENDED FRONTEND WIZARD / TAB FLOW (IRON & STEEL)
+================================================================================
+Organize the CBAM workspace cleanly into stepper tabs mirroring the EU workbook:
+
+  Tab 1: `A. Installation` (already integrated + add `M13` Carbon Price Instrument
+         Description & `M16` Additional Information inputs in Summary/Footer section)
+  Tab 2: `B. Emissions`
+         - Sub-tab (a): Source Streams (`Combustion`, `Mass Balance`, AND new
+           `Process emissions` with `conversion_factor` % input)
+         - Sub-tab (c): CEMS Sources (`1..10` slots, CO2/N2O live `/calculate-preview`)
+  Tab 3: `C. Energy & GHG Balance`
+         - Display read-only `auto_co2_tco2e`, `auto_n2o_tco2e`, `auto_biomass_tco2e`
+         - Optional "Prefill from GHG Activities" banner (`GET .../prefill-from-activities`)
+         - Editable fuel balance (`rest_fuel_tj` live indicator), GHG overrides,
+           `total_indirect_emissions_tco2e`, and QA dropdowns from `GET /catalog/constants`
+  Tab 4: `D. Processes` (`P1..P10` cards/accordion)
+         - Live mass-balance indicator (`control_balance_tonnes === 0`)
+         - Conditional sections shown when toggles checked: `measurable_heat_applicable`
+           and `waste_gases_applicable` (note: waste gas net emissions use official
+           56.1 / 0.667 benchmark formula server-side!)
+         - Bulk save button (`PUT /processes-data`) + per-process save (`PUT .../P{i}`)
+  Tab 5: `E. Purchased Precursors` (`PP1..PP20` cards/accordion)
+         - Source selectors (`Measured` / `Default` / `Unknown`); automatically require
+           and highlight `default_values_justification` whenever either source != `"Measured"`
+  Tab 6: `F. Tools`
+         - Sub-panel 1: CHP Units `1` & `2` (live `/chp/preview` + `PUT /tools/chp/{1|2}`)
+         - Sub-panel 2: Carbon Price Due Calculator (`POST /tools/carbon-price/preview`
+           using 167-currency dropdown from `GET /catalog/currencies`)
+  Tab 7: `Summary & Products`
+         - Top: Sheet C vs Sheet D Reconciliation badge (`is_reconciled`), `GET /summary-processes`
+           Leontief SEE table (`SE direct`, `SEE direct`, `SEE indirect`, `SEE total`,
+           `Embedded Elec`, `% Default Value Share`)
+         - Middle: Declared Products CRUD (`1..100` slots) with category-scoped
+           8-digit CN dropdown (`only_customs_declarable=true`), metadata-driven
+           `qualifying_parameters` inputs, and carbon price/rebate fields
+         - Bottom: Final `Summary_Communication` review (`GET /summary-communication`)
+           + Download Full 8-Sheet EU CBAM Workbook (`GET /export-excel`).
+================================================================================

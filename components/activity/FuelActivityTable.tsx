@@ -10,6 +10,7 @@ import { approveFuelActivity, verifyFuelActivity, rejectFuelActivity, submitFuel
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Portal } from "@/components/ui/portal";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { FuelActivity } from "@/lib/activity/types";
 import { FuelActivityDetailModal } from "./FuelActivityDetailModal";
@@ -573,6 +574,10 @@ export function FuelActivityTable({
             )}
 
             {confirmState.open ? (
+                <Portal
+                    lockScroll
+                    onEscape={() => setConfirmState({ open: false, action: null, activityId: null })}
+                >
                 <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
                     <button
                         type="button"
@@ -660,6 +665,7 @@ export function FuelActivityTable({
                         </div>
                     </div>
                 </div>
+                </Portal>
             ) : null}
         </Card>
     );

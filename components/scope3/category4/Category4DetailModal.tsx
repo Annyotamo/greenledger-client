@@ -4,6 +4,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Category4TransportActivityEntry } from "@/lib/scope3/category4/types";
 import { Scope3DocumentsSection } from "@/components/scope3/documents/Scope3DocumentsSection";
+import { Portal } from "@/components/ui/portal";
 
 interface Category4DetailModalProps {
     entry: Category4TransportActivityEntry | null;
@@ -14,6 +15,7 @@ export function Category4DetailModal({ entry, onClose }: Category4DetailModalPro
     if (!entry) return null;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
             <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md" onClick={onClose} />
 
@@ -41,7 +43,7 @@ export function Category4DetailModal({ entry, onClose }: Category4DetailModalPro
                             {entry.vehicleType}
                         </h3>
                         <p className="font-sans text-xs font-medium text-on-surface-variant">
-                            Mode: {entry.activityCategory} • Group: {entry.factorGroup} • Standard: {entry.sourceStandard}
+                            Mode: {entry.activityCategory} â€¢ Group: {entry.factorGroup} â€¢ Standard: {entry.sourceStandard}
                         </p>
                     </div>
 
@@ -61,7 +63,7 @@ export function Category4DetailModal({ entry, onClose }: Category4DetailModalPro
                                 <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Reporting Period:</span><span className="font-semibold text-primary">{entry.reportingPeriodName}</span></div>
                                 <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Activity Date:</span><span className="font-semibold text-primary">{entry.activityDate}</span></div>
                                 <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Quantity:</span><span className="font-semibold text-primary tabular-nums">{entry.activityValue.toLocaleString()} {entry.unitSymbol}</span></div>
-                                <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Factor Rate:</span><span className="font-semibold text-primary tabular-nums">{entry.appliedFactorKgCo2e.toFixed(5)} kgCO₂e/{entry.unitSymbol}</span></div>
+                                <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Factor Rate:</span><span className="font-semibold text-primary tabular-nums">{entry.appliedFactorKgCo2e.toFixed(5)} kgCOâ‚‚e/{entry.unitSymbol}</span></div>
                                 {entry.facilityName && (
                                     <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Facility:</span><span className="font-semibold text-primary">{entry.facilityName}</span></div>
                                 )}
@@ -71,8 +73,8 @@ export function Category4DetailModal({ entry, onClose }: Category4DetailModalPro
                         <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant/40 space-y-2">
                             <span className="font-sans text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Calculated Transport Emissions</span>
                             <div className="space-y-1">
-                                <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Headline Emissions:</span><span className="font-semibold text-primary tabular-nums">{entry.calculatedTCo2e.toFixed(4)} tCO₂e</span></div>
-                                <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Kilogram Equivalent:</span><span className="font-semibold text-secondary tabular-nums">{entry.calculatedKgCo2e.toFixed(2)} kgCO₂e</span></div>
+                                <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Headline Emissions:</span><span className="font-semibold text-primary tabular-nums">{entry.calculatedTCo2e.toFixed(4)} tCOâ‚‚e</span></div>
+                                <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Kilogram Equivalent:</span><span className="font-semibold text-secondary tabular-nums">{entry.calculatedKgCo2e.toFixed(2)} kgCOâ‚‚e</span></div>
                                 {entry.enteredByEmail && (
                                     <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Logged By:</span><span className="font-semibold text-primary truncate max-w-[150px]">{entry.enteredByEmail}</span></div>
                                 )}
@@ -134,5 +136,6 @@ export function Category4DetailModal({ entry, onClose }: Category4DetailModalPro
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

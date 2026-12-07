@@ -20,6 +20,7 @@ import {
 } from "recharts";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
+import { Portal } from "@/components/ui/portal";
 import { Card, CardHeader, CardBody } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -1058,6 +1059,10 @@ export function FuelActivityDetailView({ activity }: { activity: FuelActivity })
 
             {/* Confirmation Modals for Actions */}
             {confirmState.open && (
+                <Portal
+                    lockScroll
+                    onEscape={() => setConfirmState({ open: false, action: null })}
+                >
                 <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
                     <button
                         type="button"
@@ -1152,6 +1157,7 @@ export function FuelActivityDetailView({ activity }: { activity: FuelActivity })
                         </div>
                     </div>
                 </div>
+                </Portal>
             )}
         </div>
     );

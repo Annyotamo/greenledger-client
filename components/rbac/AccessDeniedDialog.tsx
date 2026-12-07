@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
+import { Portal } from "@/components/ui/portal";
 
 interface AccessDeniedDialogProps {
     featureTitle: string;
@@ -40,6 +41,7 @@ export function AccessDeniedDialog({
     const progressPercentage = ((COUNTDOWN_SECONDS - secondsLeft) / COUNTDOWN_SECONDS) * 100;
 
     return (
+        <Portal lockScroll>
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-fade-in">
             <div
                 role="dialog"
@@ -111,5 +113,6 @@ export function AccessDeniedDialog({
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

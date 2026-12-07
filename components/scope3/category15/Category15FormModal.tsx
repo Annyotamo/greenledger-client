@@ -18,6 +18,7 @@ import {
 import { useAssetClasses } from "@/lib/scope3/category15/hooks";
 import { FormDocumentAttachmentField } from "@/components/scope3/documents/FormDocumentAttachmentField";
 import { PendingDocumentAttachment } from "@/lib/scope3/documents/types";
+import { Portal } from "@/components/ui/portal";
 
 interface Category15FormModalProps {
     isOpen: boolean;
@@ -185,6 +186,7 @@ export function Category15FormModal({
     const busy = isSubmitting || submitting;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto font-sans">
             <div
                 className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity"
@@ -316,7 +318,7 @@ export function Category15FormModal({
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
                             <label className="block font-sans text-xs font-semibold text-slate-700 mb-1">
-                                Outstanding Investment / Loan (₹ Crores) <span className="text-error">*</span>
+                                Outstanding Investment / Loan (â‚¹ Crores) <span className="text-error">*</span>
                             </label>
                             <Input
                                 type="number"
@@ -334,7 +336,7 @@ export function Category15FormModal({
 
                         <div>
                             <label className="block font-sans text-xs font-semibold text-slate-700 mb-1">
-                                {activeMethodInfo?.denominatorLabel ?? "Total Company Worth (₹ Cr)"} <span className="text-error">*</span>
+                                {activeMethodInfo?.denominatorLabel ?? "Total Company Worth (â‚¹ Cr)"} <span className="text-error">*</span>
                             </label>
                             <Input
                                 type="number"
@@ -354,13 +356,13 @@ export function Category15FormModal({
                     {/* Company Total Emissions Inputs (tCO2e) */}
                     <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant/60 space-y-3 font-sans">
                         <span className="text-xs font-bold text-primary uppercase tracking-wider block">
-                            Investee Company Total GHG Emissions (tCO₂e)
+                            Investee Company Total GHG Emissions (tCOâ‚‚e)
                         </span>
 
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <div>
                                 <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
-                                    Company Scope 1 (tCO₂e)
+                                    Company Scope 1 (tCOâ‚‚e)
                                 </label>
                                 <Input
                                     type="number"
@@ -375,7 +377,7 @@ export function Category15FormModal({
 
                             <div>
                                 <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
-                                    Company Scope 2 (tCO₂e)
+                                    Company Scope 2 (tCOâ‚‚e)
                                 </label>
                                 <Input
                                     type="number"
@@ -390,7 +392,7 @@ export function Category15FormModal({
 
                             <div>
                                 <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
-                                    Company Scope 3 (tCO₂e)
+                                    Company Scope 3 (tCOâ‚‚e)
                                 </label>
                                 <Input
                                     type="number"
@@ -431,7 +433,7 @@ export function Category15FormModal({
                             </div>
                             <div>
                                 <span className="text-slate-700 font-semibold">Total Financed:</span>{" "}
-                                <span className="font-bold text-secondary tabular-nums">{totalFinancedEmissionsTco2e.toFixed(4)} tCO₂e</span>
+                                <span className="font-bold text-secondary tabular-nums">{totalFinancedEmissionsTco2e.toFixed(4)} tCOâ‚‚e</span>
                             </div>
                         </div>
 
@@ -480,5 +482,6 @@ export function Category15FormModal({
                 </form>
             </div>
         </div>
+        </Portal>
     );
 }

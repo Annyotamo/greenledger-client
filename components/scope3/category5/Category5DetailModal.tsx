@@ -4,6 +4,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Category5WasteActivityEntry } from "@/lib/scope3/category5/types";
 import { Scope3DocumentsSection } from "@/components/scope3/documents/Scope3DocumentsSection";
+import { Portal } from "@/components/ui/portal";
 
 interface Category5DetailModalProps {
     entry: Category5WasteActivityEntry | null;
@@ -14,6 +15,7 @@ export function Category5DetailModal({ entry, onClose }: Category5DetailModalPro
     if (!entry) return null;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto font-sans">
             <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md" onClick={onClose} />
 
@@ -41,7 +43,7 @@ export function Category5DetailModal({ entry, onClose }: Category5DetailModalPro
                             {entry.wasteTypeName}
                         </h3>
                         <p className="font-sans text-xs text-slate-500 font-medium">
-                            Category: {entry.categoryName} • Period: {entry.reportingPeriod}
+                            Category: {entry.categoryName} â€¢ Period: {entry.reportingPeriod}
                         </p>
                     </div>
 
@@ -64,9 +66,9 @@ export function Category5DetailModal({ entry, onClose }: Category5DetailModalPro
 
                         <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant/40 space-y-2 font-sans text-xs">
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">Calculated Treatment Emissions</span>
-                            <div className="flex justify-between"><span className="text-slate-500">Applied Factor:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.appliedKgCo2ePerTonne.toFixed(2)} kgCO₂e/tonne</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">Total tCO₂e:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.calculatedTCo2e.toFixed(4)} tCO₂e</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">Total kgCO₂e:</span><span className="font-semibold text-secondary tabular-nums">{entry.calculatedKgCo2e.toLocaleString()} kgCO₂e</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Applied Factor:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.appliedKgCo2ePerTonne.toFixed(2)} kgCOâ‚‚e/tonne</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Total tCOâ‚‚e:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.calculatedTCo2e.toFixed(4)} tCOâ‚‚e</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Total kgCOâ‚‚e:</span><span className="font-semibold text-secondary tabular-nums">{entry.calculatedKgCo2e.toLocaleString()} kgCOâ‚‚e</span></div>
                         </div>
                     </div>
 
@@ -94,5 +96,6 @@ export function Category5DetailModal({ entry, onClose }: Category5DetailModalPro
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

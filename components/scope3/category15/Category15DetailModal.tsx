@@ -4,6 +4,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { ASSET_CLASS_TOTAL_VALUE_METHODS, Category15InvestmentEntry } from "@/lib/scope3/category15/types";
 import { Scope3DocumentsSection } from "@/components/scope3/documents/Scope3DocumentsSection";
+import { Portal } from "@/components/ui/portal";
 
 interface Category15DetailModalProps {
     entry: Category15InvestmentEntry | null;
@@ -16,6 +17,7 @@ export function Category15DetailModal({ entry, onClose }: Category15DetailModalP
     const methodInfo = entry.assetClass ? ASSET_CLASS_TOTAL_VALUE_METHODS[entry.assetClass] : null;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto font-sans">
             <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md" onClick={onClose} />
 
@@ -41,7 +43,7 @@ export function Category15DetailModal({ entry, onClose }: Category15DetailModalP
                         </div>
                         <h3 className="font-display text-xl font-bold text-primary tracking-tight">{entry.whatYouFinanced}</h3>
                         <p className="font-sans text-xs text-slate-500 font-medium">
-                            PCAF Class #{entry.assetClassNo}: {entry.assetClassName} • Period: {entry.reportingPeriodName}
+                            PCAF Class #{entry.assetClassNo}: {entry.assetClassName} â€¢ Period: {entry.reportingPeriodName}
                         </p>
                     </div>
 
@@ -57,8 +59,8 @@ export function Category15DetailModal({ entry, onClose }: Category15DetailModalP
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant/40 space-y-2 font-sans text-xs">
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">PCAF Attribution Math</span>
-                            <div className="flex justify-between"><span className="text-slate-500">Outstanding Exposure:</span><span className="font-semibold text-slate-900 tabular-nums">₹{entry.outstandingAmountCrores.toLocaleString()} Cr</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">{methodInfo?.denominatorLabel || "Total Company Worth"}:</span><span className="font-semibold text-slate-900 tabular-nums">₹{entry.totalCompanyWorthCrores.toLocaleString()} Cr</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Outstanding Exposure:</span><span className="font-semibold text-slate-900 tabular-nums">â‚¹{entry.outstandingAmountCrores.toLocaleString()} Cr</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">{methodInfo?.denominatorLabel || "Total Company Worth"}:</span><span className="font-semibold text-slate-900 tabular-nums">â‚¹{entry.totalCompanyWorthCrores.toLocaleString()} Cr</span></div>
                             <div className="flex justify-between"><span className="text-slate-500">Attribution Factor:</span><span className="font-semibold text-secondary tabular-nums">{entry.attributionFactor.toFixed(6)} ({entry.attributionFactorPercentage.toFixed(2)}%)</span></div>
                             <div className="flex justify-between"><span className="text-slate-500">Valuation Date:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.activityDate}</span></div>
                             {methodInfo && (
@@ -71,10 +73,10 @@ export function Category15DetailModal({ entry, onClose }: Category15DetailModalP
 
                         <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant/40 space-y-2 font-sans text-xs">
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1">Financed Emissions Breakdown</span>
-                            <div className="flex justify-between"><span className="text-slate-500">Financed Scope 1:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.financedScope1Emissions.toFixed(4)} tCO₂e</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">Financed Scope 2:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.financedScope2Emissions.toFixed(4)} tCO₂e</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">Financed Scope 3:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.financedScope3Emissions.toFixed(4)} tCO₂e</span></div>
-                            <div className="flex justify-between pt-1 border-t border-outline-variant/40"><span className="text-slate-700 font-semibold">Total Financed:</span><span className="font-bold text-secondary tabular-nums">{entry.calculatedTCo2e.toFixed(4)} tCO₂e</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Financed Scope 1:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.financedScope1Emissions.toFixed(4)} tCOâ‚‚e</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Financed Scope 2:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.financedScope2Emissions.toFixed(4)} tCOâ‚‚e</span></div>
+                            <div className="flex justify-between"><span className="text-slate-500">Financed Scope 3:</span><span className="font-semibold text-slate-900 tabular-nums">{entry.financedScope3Emissions.toFixed(4)} tCOâ‚‚e</span></div>
+                            <div className="flex justify-between pt-1 border-t border-outline-variant/40"><span className="text-slate-700 font-semibold">Total Financed:</span><span className="font-bold text-secondary tabular-nums">{entry.calculatedTCo2e.toFixed(4)} tCOâ‚‚e</span></div>
                         </div>
                     </div>
 
@@ -120,5 +122,6 @@ export function Category15DetailModal({ entry, onClose }: Category15DetailModalP
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

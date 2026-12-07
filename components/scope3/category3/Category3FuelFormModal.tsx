@@ -17,6 +17,7 @@ import {
 import { useWttFuelUnits, useWttFuels } from "@/lib/scope3/category3/hooks";
 import { FormDocumentAttachmentField } from "@/components/scope3/documents/FormDocumentAttachmentField";
 import { PendingDocumentAttachment } from "@/lib/scope3/documents/types";
+import { Portal } from "@/components/ui/portal";
 
 interface Category3FuelFormModalProps {
     isOpen: boolean;
@@ -136,7 +137,7 @@ export function Category3FuelFormModal({
                 const formattedKg = isNaN(kgVal) ? "0" : kgVal.toFixed(5);
                 return {
                     value: u.unit_id,
-                    label: `${displayName} (${formattedKg} kgCO₂e/${u.unit_symbol})`,
+                    label: `${displayName} (${formattedKg} kgCOâ‚‚e/${u.unit_symbol})`,
                 };
             }),
         [units],
@@ -216,6 +217,7 @@ export function Category3FuelFormModal({
     const busy = isSubmitting || submitting;
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
             <div
                 className="fixed inset-0 bg-slate-900/60 backdrop-blur-md transition-opacity"
@@ -383,11 +385,11 @@ export function Category3FuelFormModal({
                                 {numQuantity.toLocaleString()} {selectedUnit?.unit_symbol || "units"}
                             </span>
                             <span className="font-display text-base font-bold text-secondary tabular-nums">
-                                {estimatedTCo2e.toFixed(4)} tCO₂e
+                                {estimatedTCo2e.toFixed(4)} tCOâ‚‚e
                             </span>
                         </div>
                         <p className="font-sans text-xs text-on-surface-variant tabular-nums">
-                            Factor: {validKgPerUnit.toFixed(5)} kgCO₂e / {selectedUnit?.unit_symbol || "unit"} (Ref: {selectedUnit?.source_reference_code || "DEFRA WTT"})
+                            Factor: {validKgPerUnit.toFixed(5)} kgCOâ‚‚e / {selectedUnit?.unit_symbol || "unit"} (Ref: {selectedUnit?.source_reference_code || "DEFRA WTT"})
                         </p>
                     </div>
 
@@ -428,5 +430,6 @@ export function Category3FuelFormModal({
                 </form>
             </div>
         </div>
+        </Portal>
     );
 }

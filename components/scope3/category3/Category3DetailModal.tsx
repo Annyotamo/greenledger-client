@@ -4,6 +4,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { ElectricityTdActivityEntry, WttFuelActivityEntry } from "@/lib/scope3/category3/types";
 import { Scope3DocumentsSection } from "@/components/scope3/documents/Scope3DocumentsSection";
+import { Portal } from "@/components/ui/portal";
 
 interface Category3DetailModalProps {
     type: "fuel" | "electricity";
@@ -22,6 +23,7 @@ export function Category3DetailModal({ type, fuelEntry, elecEntry, onClose }: Ca
     const activityTitle = isFuel ? fuelEntry!.fuelName : "Grid Electricity T&D Losses";
 
     return (
+        <Portal lockScroll onEscape={onClose}>
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
             <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md" onClick={onClose} />
 
@@ -75,8 +77,8 @@ export function Category3DetailModal({ type, fuelEntry, elecEntry, onClose }: Ca
                             <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant/40 space-y-2">
                                 <span className="font-sans text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Calculated WTT Emissions</span>
                                 <div className="space-y-1">
-                                    <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Total tCO₂e:</span><span className="font-semibold text-primary tabular-nums">{fuelEntry!.calculatedTCo2e.toFixed(4)} tCO₂e</span></div>
-                                    <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Total kgCO₂e:</span><span className="font-semibold text-secondary tabular-nums">{fuelEntry!.calculatedKgCo2e.toLocaleString()} kgCO₂e</span></div>
+                                    <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Total tCOâ‚‚e:</span><span className="font-semibold text-primary tabular-nums">{fuelEntry!.calculatedTCo2e.toFixed(4)} tCOâ‚‚e</span></div>
+                                    <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Total kgCOâ‚‚e:</span><span className="font-semibold text-secondary tabular-nums">{fuelEntry!.calculatedKgCo2e.toLocaleString()} kgCOâ‚‚e</span></div>
                                 </div>
                             </div>
                         </div>
@@ -94,8 +96,8 @@ export function Category3DetailModal({ type, fuelEntry, elecEntry, onClose }: Ca
                             <div className="rounded-xl bg-surface-container-low p-4 border border-outline-variant/40 space-y-2">
                                 <span className="font-sans text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Calculated T&amp;D Loss Emissions</span>
                                 <div className="space-y-1">
-                                    <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Total tCO₂e:</span><span className="font-semibold text-primary tabular-nums">{elecEntry!.calculatedTCo2e.toFixed(4)} tCO₂e</span></div>
-                                    <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Total kgCO₂e:</span><span className="font-semibold text-secondary tabular-nums">{elecEntry!.calculatedKgCo2e.toLocaleString()} kgCO₂e</span></div>
+                                    <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Total tCOâ‚‚e:</span><span className="font-semibold text-primary tabular-nums">{elecEntry!.calculatedTCo2e.toFixed(4)} tCOâ‚‚e</span></div>
+                                    <div className="flex justify-between font-sans text-sm"><span className="text-on-surface-variant">Total kgCOâ‚‚e:</span><span className="font-semibold text-secondary tabular-nums">{elecEntry!.calculatedKgCo2e.toLocaleString()} kgCOâ‚‚e</span></div>
                                 </div>
                             </div>
                         </div>
@@ -125,5 +127,6 @@ export function Category3DetailModal({ type, fuelEntry, elecEntry, onClose }: Ca
                 </div>
             </div>
         </div>
+        </Portal>
     );
 }

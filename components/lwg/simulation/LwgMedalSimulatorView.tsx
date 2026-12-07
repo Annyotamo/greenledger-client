@@ -6,6 +6,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Portal } from "@/components/ui/portal";
 import { useCreateLwgAuditResult, useLwgAuditResult } from "@/lib/lwg/hooks";
 import {
     LWG_ALL_SECTIONS,
@@ -474,6 +475,7 @@ export function LwgMedalSimulatorView() {
 
             {/* Save Audit Result Modal */}
             {isSaveModalOpen && (
+                <Portal lockScroll onEscape={() => setIsSaveModalOpen(false)}>
                 <div
                     className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
                     role="dialog"
@@ -554,6 +556,7 @@ export function LwgMedalSimulatorView() {
                         </form>
                     </div>
                 </div>
+                </Portal>
             )}
         </div>
     );

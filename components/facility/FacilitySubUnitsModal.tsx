@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
+import { Authorize } from "@/components/rbac/Authorize";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { CustomSelect } from "@/components/ui/select";
@@ -15,7 +16,6 @@ import {
 } from "@/lib/facility/hooks";
 import {
     formatSubUnitTypeLabel,
-    SUB_UNIT_TYPE_LABELS,
     type Facility,
     type FacilitySubUnit,
     type SubUnitStatus,
@@ -37,6 +37,13 @@ const subUnitTypeOptions: { label: string; value: SubUnitType; icon: string; des
     { label: "Power Plant", value: "power_plant", icon: "bolt", description: "Captive thermal, gas turbine, or steam generator plant" },
     { label: "Utilities", value: "utilities", icon: "water_drop", description: "Water treatment, compressed air, nitrogen & oxygen plants" },
     { label: "Auxiliary", value: "auxiliary", icon: "build", description: "Maintenance workshops, laboratories, and support services" },
+    { label: "Production Line", value: "production_line", icon: "conveyor_belt", description: "Manufacturing or assembly production line" },
+    { label: "Process Unit", value: "process_unit", icon: "factory", description: "Discrete chemical or industrial process unit" },
+    { label: "Boiler House", value: "boiler_house", icon: "local_fire_department", description: "Steam generation and industrial boiler house" },
+    { label: "Building Block", value: "building_block", icon: "apartment", description: "Facility wing, block, or structural building" },
+    { label: "Warehouse Bay", value: "warehouse_bay", icon: "warehouse", description: "Logistics storage bay or distribution dock" },
+    { label: "Office Section", value: "office_section", icon: "meeting_room", description: "Administrative or corporate office section" },
+    { label: "Data Hall", value: "data_hall", icon: "dns", description: "Server room or data center compute hall" },
     { label: "Other (Custom Input)", value: "other", icon: "category", description: "Custom specialized industrial division" },
 ];
 
@@ -51,8 +58,12 @@ type FacilitySubUnitsModalProps = {
     onClose: () => void;
 };
 
+function emptySubscribe() {
+    return () => {};
+}
+
 export function FacilitySubUnitsModal({ facility, onClose }: FacilitySubUnitsModalProps) {
-    const [mounted, setMounted] = useState(false);
+    const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
     const [statusFilter, setStatusFilter] = useState<string>("all");
     const [typeFilter, setTypeFilter] = useState<string>("all");
     const [searchTerm, setSearchTerm] = useState("");
@@ -84,7 +95,6 @@ export function FacilitySubUnitsModal({ facility, onClose }: FacilitySubUnitsMod
     const [deletingId, setDeletingId] = useState<string | null>(null);
 
     useEffect(() => {
-        setMounted(true);
         document.body.style.overflow = "hidden";
         return () => {
             document.body.style.overflow = "unset";
@@ -465,12 +475,14 @@ export function FacilitySubUnitsModal({ facility, onClose }: FacilitySubUnitsMod
                                 </div>
                             </div>
                             <div className="flex items-center gap-2">
-                                <button
-                                    onClick={handleOpenCreateForm}
-                                    className="bg-primary text-on-primary px-3.5 py-1.5 rounded-lg font-sans text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 hover:opacity-90 shadow-sm transition-opacity">
-                                    <MaterialIcon name="add" size="xs" />
-                                    <span>Add Sub-Unit</span>
-                                </button>
+                                <Authorize feature="facilities" level="write">
+                                    <button
+                                        onClick={handleOpenCreateForm}
+                                        className="bg-primary text-on-primary px-3.5 py-1.5 rounded-lg font-sans text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 hover:opacity-90 shadow-sm transition-opacity">
+                                        <MaterialIcon name="add" size="xs" />
+                                        <span>Add Sub-Unit</span>
+                                    </button>
+                                </Authorize>
                                 <button
                                     onClick={onClose}
                                     className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container-high hover:text-primary transition-colors">
@@ -548,12 +560,14 @@ export function FacilitySubUnitsModal({ facility, onClose }: FacilitySubUnitsMod
                                             ? "No sub-units matched the selected filter criteria."
                                             : "No operational sub-units created under this facility yet. Sub-units allow Scope 1 & Scope 2 activities to be attributed to specific production lines, boiler houses, or warehouse bays."}
                                     </p>
-                                    <button
-                                        onClick={handleOpenCreateForm}
-                                        className="mt-4 bg-primary text-on-primary px-4 py-2 rounded-lg font-sans text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 hover:opacity-90 shadow-sm transition-opacity">
-                                        <MaterialIcon name="add" size="xs" />
-                                        <span>Create First Sub-Unit</span>
-                                    </button>
+                                    <Authorize feature="facilities" level="write">
+                                        <button
+                                            onClick={handleOpenCreateForm}
+                                            className="mt-4 bg-primary text-on-primary px-4 py-2 rounded-lg font-sans text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 hover:opacity-90 shadow-sm transition-opacity">
+                                            <MaterialIcon name="add" size="xs" />
+                                            <span>Create First Sub-Unit</span>
+                                        </button>
+                                    </Authorize>
                                 </div>
                             ) : (
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -624,23 +638,25 @@ export function FacilitySubUnitsModal({ facility, onClose }: FacilitySubUnitsMod
                                                         {subUnit.id}
                                                     </span>
 
-                                                    <div className="flex items-center gap-1.5">
-                                                        <button
-                                                            onClick={() => handleOpenEditForm(subUnit)}
-                                                            className="p-1.5 rounded-lg border border-outline-variant text-slate-700 hover:bg-surface-container-high transition-colors text-xs flex items-center gap-1">
-                                                            <MaterialIcon name="edit" size="xs" />
-                                                            <span>Edit</span>
-                                                        </button>
-
-                                                        {subUnit.isActive && (
+                                                    <Authorize feature="facilities" level="write">
+                                                        <div className="flex items-center gap-1.5">
                                                             <button
-                                                                onClick={() => setDeletingId(subUnit.id)}
-                                                                className="p-1.5 rounded-lg border border-outline-variant text-rose-600 hover:bg-rose-50 transition-colors text-xs flex items-center gap-1">
-                                                                <MaterialIcon name="power_settings_new" size="xs" />
-                                                                <span>Deactivate</span>
+                                                                onClick={() => handleOpenEditForm(subUnit)}
+                                                                className="p-1.5 rounded-lg border border-outline-variant text-slate-700 hover:bg-surface-container-high transition-colors text-xs flex items-center gap-1">
+                                                                <MaterialIcon name="edit" size="xs" />
+                                                                <span>Edit</span>
                                                             </button>
-                                                        )}
-                                                    </div>
+
+                                                            {subUnit.isActive && (
+                                                                <button
+                                                                    onClick={() => setDeletingId(subUnit.id)}
+                                                                    className="p-1.5 rounded-lg border border-outline-variant text-rose-600 hover:bg-rose-50 transition-colors text-xs flex items-center gap-1">
+                                                                    <MaterialIcon name="power_settings_new" size="xs" />
+                                                                    <span>Deactivate</span>
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </Authorize>
                                                 </div>
 
                                                 {/* Deactivate confirmation inside card */}

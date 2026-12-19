@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import {
@@ -137,9 +138,16 @@ function CredentialsStep({
                 </div>
 
                 <div className="grid gap-2">
-                    <label htmlFor={`${formId}-password`} className="text-xs font-semibold text-emerald-950 font-sans">
-                        Password
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                        <label htmlFor={`${formId}-password`} className="text-xs font-semibold text-emerald-950 font-sans">
+                            Password
+                        </label>
+                        <Link
+                            href="/forgot-password"
+                            className="text-xs font-semibold text-emerald-700 transition hover:text-emerald-950 hover:underline">
+                            Forgot password?
+                        </Link>
+                    </div>
                     <div className="relative">
                         <div className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-900/40">
                             <LuLock className="h-4 w-4" />

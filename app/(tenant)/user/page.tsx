@@ -513,9 +513,37 @@ export default function UserPage() {
                     </Card>
                 </div>
 
-                {/* Right (1 Column): Security, MFA, and Account Governance */}
+                {/* Right (1 Column): Security, MFA, Password, and Account Governance */}
                 <div className="space-y-6">
                     <MfaSecuritySection user={user} onFeedback={showSuccessToast} />
+
+                    {/* Password Management */}
+                    <Card>
+                        <CardHeader tone="strip" bordered>
+                            <div className="flex items-center gap-2">
+                                <MaterialIcon name="key" size="sm" className="text-on-surface-variant" />
+                                <h3 className="font-display text-headline-sm font-semibold text-primary">
+                                    Password
+                                </h3>
+                            </div>
+                        </CardHeader>
+
+                        <CardBody className="space-y-3">
+                            <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
+                                Update your password using email verification
+                                {(user.mfa_enabled || user.totp_enabled) ? " and your enabled MFA method" : ""}.
+                                Completing a reset signs out all active sessions across your devices.
+                            </p>
+                            <Link
+                                href={user.email ? `/forgot-password?email=${encodeURIComponent(user.email)}` : "/forgot-password"}
+                                className="block">
+                                <Button type="button" variant="secondary" size="md" className="w-full justify-center">
+                                    <MaterialIcon name="lock_reset" size="sm" />
+                                    <span>Reset Password</span>
+                                </Button>
+                            </Link>
+                        </CardBody>
+                    </Card>
 
                     {/* Account Identity & Governance Identifiers */}
                     <Card>

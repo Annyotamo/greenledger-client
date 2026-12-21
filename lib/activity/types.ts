@@ -295,6 +295,7 @@ export type FuelActivity = {
     activityEndDate: string;
     scopeType: string;
     fuelId: string;
+    customFuelId?: string | null;
     fuelName: string;
     fuelSlug: string;
     quantity: number;
@@ -400,6 +401,11 @@ export type FuelActivityPagination = {
     total_pages: number;
 };
 
+export type PaginatedFuelActivitiesResult = {
+    items: FuelActivity[];
+    pagination: FuelActivityPagination;
+};
+
 export type FuelActivityApiResponse<T = FuelActivityItemDto> = {
     success: boolean;
     status_code: number;
@@ -416,5 +422,99 @@ export type FuelActivityApiResponse<T = FuelActivityItemDto> = {
 
 export type FuelActivityStatus = "draft" | "submitted" | "approved" | "rejected" | "verified";
 
+export type FuelActivityFilterParams = {
+    status?: string;
+    usage_type?: string;
+    emission_type?: string;
+    facility_id?: string;
+    sub_unit_id?: string;
+    reporting_period_id?: string;
+    meter_id?: string;
+    fuel_id?: string;
+    data_quality_tier?: string;
+    activity_start_date?: string;
+    activity_end_date?: string;
+    page?: number;
+    page_size?: number;
+    sort_by?: string;
+    sort_order?: string;
+};
+
 export type AmendFuelActivityPayload = Record<string, unknown>;
+
+export interface FuelBulkCreateFailureItem {
+    index: number;
+    error: string;
+}
+
+export interface FuelBulkCreateResponse {
+    created: FuelActivityItemDto[];
+    failed: FuelBulkCreateFailureItem[];
+}
+
+export interface FuelBulkCreateResult {
+    created: FuelActivity[];
+    failed: FuelBulkCreateFailureItem[];
+}
+
+export interface FuelExcelSuccessItem {
+    row: number;
+    activity_id: string;
+    fuel_name: string;
+    facility_name: string;
+    quantity: string | number;
+    unit_symbol: string;
+    calculated_kg_co2e: string | number;
+}
+
+export interface FuelExcelFailureError {
+    row: number;
+    field: string | null;
+    cell_value: string | null;
+    reason: string;
+}
+
+export interface FuelExcelFailureItem {
+    row: number;
+    facility_code_or_name: string | null;
+    fuel_name: string | null;
+    errors: FuelExcelFailureError[];
+}
+
+export interface FuelActivityBulkExcelResponse {
+    reporting_period_id: string;
+    total_rows: number;
+    success_count: number;
+    failure_count: number;
+    successes: FuelExcelSuccessItem[];
+    failures: FuelExcelFailureItem[];
+    emission_factor_source_used: string | null;
+}
+
+export interface ActivityDocumentPresignRequest {
+    document_name: string;
+    content_type: string;
+}
+
+export interface ActivityDocumentPresignResponse {
+    upload_url: string;
+    object_key: string;
+    expires_in_seconds: number;
+}
+
+export interface ActivityDocumentListFilterParams {
+    reporting_period_id?: string;
+    facility_id?: string;
+    document_type?: string;
+    document_date_from?: string;
+    document_date_to?: string;
+    issued_by?: string;
+    page?: number;
+    page_size?: number;
+}
+
+export interface ActivityDocumentListResponse {
+    items: FuelActivityDocumentItemDto[];
+    pagination: FuelActivityPagination;
+}
 

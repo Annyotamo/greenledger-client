@@ -1,12 +1,12 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { format, isAfter, parse, isValid, startOfDay } from "date-fns";
+import { format, parse, isValid, startOfDay } from "date-fns";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
-import { Calendar } from "@/components/ui/calendar";
+import { DateRangeCalendar } from "@/components/ui/date-range-calendar";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { useReportingPeriods } from "@/lib/reportingPeriods/hooks";
@@ -386,29 +386,16 @@ export default function LogElectricityActivityPage() {
         setErrors((current) => ({ ...current, [field]: "" }));
     }
 
-    function handleStartDateChange(date: Date) {
-        const nextEndDate = selectedEndDate && isAfter(date, selectedEndDate) ? date : selectedEndDate;
-        setSelectedStartDate(date);
-        setSelectedEndDate(nextEndDate);
+    const handleDateRangeChange = useCallback((start: Date | null, end: Date | null) => {
+        setSelectedStartDate(start);
+        setSelectedEndDate(end);
         setForm((current) => ({
             ...current,
-            activityStartDate: format(date, "yyyy-MM-dd"),
-            activityEndDate: nextEndDate ? format(nextEndDate, "yyyy-MM-dd") : current.activityEndDate,
+            activityStartDate: start ? format(start, "yyyy-MM-dd") : "",
+            activityEndDate: end ? format(end, "yyyy-MM-dd") : "",
         }));
         setErrors((current) => ({ ...current, activityStartDate: "", activityEndDate: "" }));
-    }
-
-    function handleEndDateChange(date: Date) {
-        const nextStartDate = selectedStartDate ? (isAfter(selectedStartDate, date) ? date : selectedStartDate) : date;
-        setSelectedEndDate(date);
-        setSelectedStartDate(nextStartDate);
-        setForm((current) => ({
-            ...current,
-            activityStartDate: format(nextStartDate, "yyyy-MM-dd"),
-            activityEndDate: format(date, "yyyy-MM-dd"),
-        }));
-        setErrors((current) => ({ ...current, activityEndDate: "" }));
-    }
+    }, []);
 
     // Live Dual Scope 2 Real-Time Calculator Metrics
     const calculatedDualMetrics = useMemo(() => {
@@ -883,46 +870,27 @@ export default function LogElectricityActivityPage() {
                                 </p>
                             )}
                         </div>
-                        <div id="form-field-activityStartDate" className="space-y-3 flex flex-col items-center">
-                            <div className="flex items-center justify-between gap-2 w-full max-w-[340px]">
-                                <label className="block font-label-md text-label-md text-on-surface-variant mb-2">
-                                    Activity Start Date <span className="text-error">*</span>
+                        <div id="form-field-activityStartDate" className="md:col-span-2 lg:col-span-2 space-y-2.5">
+                            <div id="form-field-activityEndDate" className="flex flex-wrap items-center justify-between gap-2">
+                                <label className="block font-label-md text-label-md text-on-surface-variant">
+                                    Activity Date Range <span className="text-error">*</span>
                                 </label>
-                                {selectedStartDate ? (
-                                    <span className="text-xs text-on-surface-variant mb-2">
-                                        {format(selectedStartDate, "PPP")}
+                                {selectedStartDate && selectedEndDate && (
+                                    <span className="font-mono text-xs text-on-surface-variant tabular-nums">
+                                        {format(selectedStartDate, "PPP")} – {format(selectedEndDate, "PPP")}
                                     </span>
-                                ) : null}
+                                )}
                             </div>
-                            <Calendar
-                                date={selectedStartDate}
-                                onDateChange={handleStartDateChange}
-                                className={errors.activityStartDate ? "border-error" : ""}
+                            <DateRangeCalendar
+                                startDate={selectedStartDate}
+                                endDate={selectedEndDate}
+                                onRangeChange={handleDateRangeChange}
+                                error={Boolean(errors.activityStartDate || errors.activityEndDate)}
                             />
-                            {errors.activityStartDate && (
-                                <p className="mt-2 text-xs text-error w-full max-w-[340px]">
-                                    {errors.activityStartDate}
+                            {(errors.activityStartDate || errors.activityEndDate) && (
+                                <p className="text-xs text-error">
+                                    {errors.activityStartDate || errors.activityEndDate}
                                 </p>
-                            )}
-                        </div>
-                        <div id="form-field-activityEndDate" className="space-y-3 flex flex-col items-center">
-                            <div className="flex items-center justify-between gap-2 w-full max-w-[340px]">
-                                <label className="block font-label-md text-label-md text-on-surface-variant mb-2">
-                                    Activity End Date <span className="text-error">*</span>
-                                </label>
-                                {selectedEndDate ? (
-                                    <span className="text-xs text-on-surface-variant mb-2">
-                                        {format(selectedEndDate, "PPP")}
-                                    </span>
-                                ) : null}
-                            </div>
-                            <Calendar
-                                date={selectedEndDate}
-                                onDateChange={handleEndDateChange}
-                                className={errors.activityEndDate ? "border-error" : ""}
-                            />
-                            {errors.activityEndDate && (
-                                <p className="mt-2 text-xs text-error w-full max-w-[340px]">{errors.activityEndDate}</p>
                             )}
                         </div>
                     </div>

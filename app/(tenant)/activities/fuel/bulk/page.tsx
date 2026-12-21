@@ -6,51 +6,20 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { CustomSelect } from "@/components/ui/select";
 import { useReportingPeriods } from "@/lib/reportingPeriods/hooks";
 import { useEmissionSources } from "@/lib/emissionSource/hooks";
-import { privateApi } from "@/lib/http/client";
+import { downloadFuelExcelTemplate, isValidFuelExcelFile } from "@/lib/activity/api";
+import { useBulkUploadFuelExcel } from "@/lib/activity/hooks";
+import type { FuelActivityBulkExcelResponse } from "@/lib/activity/types";
 import { getErrorMessage } from "@/lib/utils/error";
 import { motion, AnimatePresence } from "framer-motion";
 import { ProtectedRoute } from "@/components/rbac/ProtectedRoute";
 
-interface SuccessItem {
-    row: number;
-    activity_id: string;
-    fuel_name: string;
-    facility_name: string;
-    quantity: string;
-    unit_symbol: string;
-    calculated_kg_co2e: string;
-}
-
-interface FailureError {
-    row: number;
-    field: string;
-    cell_value: string;
-    reason: string;
-}
-
-interface FailureItem {
-    row: number;
-    facility_code_or_name: string | null;
-    fuel_name: string | null;
-    errors: FailureError[];
-}
-
-interface BulkUploadResponseData {
-    reporting_period_id: string;
-    total_rows: number;
-    success_count: number;
-    failure_count: number;
-    successes: SuccessItem[];
-    failures: FailureItem[];
-    emission_factor_source_used: string;
-}
-
 export default function BulkUploadFuelPage() {
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    // Queries
+    // Queries & Mutations
     const reportingPeriodsQuery = useReportingPeriods();
     const sourcesQuery = useEmissionSources();
+    const bulkUploadMutation = useBulkUploadFuelExcel();
 
     // Form State
     const [reportingPeriod, setReportingPeriod] = useState("");
@@ -59,29 +28,29 @@ export default function BulkUploadFuelPage() {
     const [dragActive, setDragActive] = useState(false);
 
     // Loading & Error States
-    const [isUploading, setIsUploading] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
     // Response results state
-    const [results, setResults] = useState<BulkUploadResponseData | null>(null);
+    const [results, setResults] = useState<FuelActivityBulkExcelResponse | null>(null);
+
+    const isUploading = bulkUploadMutation.isPending;
 
     // Download template from API
     const handleDownloadTemplate = async () => {
         try {
-            const response = await privateApi.get("/tenant/activity/fuel/excel/template", {
-                responseType: "blob",
-            });
-            const url = window.URL.createObjectURL(new Blob([response.data]));
+            const blob = await downloadFuelExcelTemplate();
+            const url = window.URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.href = url;
-            link.setAttribute("download", "fuel_combustion_bulk_template.xlsx");
+            link.setAttribute("download", "greenledger_fuel_activity_bulk_template.xlsx");
             document.body.appendChild(link);
             link.click();
             link.parentNode?.removeChild(link);
+            window.URL.revokeObjectURL(url);
         } catch (err) {
             console.error(err);
-            setErrorMsg("Failed to download template. Please try again later.");
+            setErrorMsg(getErrorMessage(err, "Failed to download template. Please try again later."));
         }
     };
 
@@ -102,11 +71,11 @@ export default function BulkUploadFuelPage() {
         setDragActive(false);
         if (e.dataTransfer.files && e.dataTransfer.files[0]) {
             const droppedFile = e.dataTransfer.files[0];
-            if (droppedFile.name.endsWith(".xlsx") || droppedFile.name.endsWith(".xls")) {
+            if (isValidFuelExcelFile(droppedFile.name)) {
                 setFile(droppedFile);
                 setErrorMsg(null);
             } else {
-                setErrorMsg("Invalid file type. Please upload an Excel spreadsheet (.xlsx or .xls).");
+                setErrorMsg("Invalid file type. Please upload an Excel spreadsheet (.xlsx or .xlsm).");
             }
         }
     };
@@ -114,8 +83,14 @@ export default function BulkUploadFuelPage() {
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
             const selectedFile = e.target.files[0];
-            setFile(selectedFile);
-            setErrorMsg(null);
+            if (isValidFuelExcelFile(selectedFile.name)) {
+                setFile(selectedFile);
+                setErrorMsg(null);
+            } else {
+                setFile(null);
+                if (fileInputRef.current) fileInputRef.current.value = "";
+                setErrorMsg("Invalid file type. Please upload an Excel spreadsheet (.xlsx or .xlsm).");
+            }
         }
     };
 
@@ -142,46 +117,25 @@ export default function BulkUploadFuelPage() {
             return;
         }
 
-        setIsUploading(true);
         try {
-            const formData = new FormData();
-            formData.append("reporting_period_id", reportingPeriod);
-            if (source) {
-                formData.append("source_id", source);
-            }
-            formData.append("file", file);
-
-            const response = await privateApi.post<{
-                success: boolean;
-                status_code: number;
-                message: string;
-                data: BulkUploadResponseData;
-            }>("/tenant/activity/fuel/bulk/excel", formData, {
-                headers: {
-                    "Content-Type": "multipart/form-data",
-                },
+            const data = await bulkUploadMutation.mutateAsync({
+                reportingPeriodId: reportingPeriod,
+                sourceId: source || undefined,
+                file,
             });
 
-            const responseData = response.data;
-            if (responseData.success) {
-                const data = responseData.data;
-                setResults(data);
-                if (data.failure_count === 0) {
-                    setSuccessMsg(`Successfully processed Excel template! All ${data.success_count} activities loaded.`);
-                } else if (data.success_count === 0) {
-                    setErrorMsg(`Excel template processing failed. ${data.failure_count} rows contain errors.`);
-                } else {
-                    setSuccessMsg(`Excel template partially processed: ${data.success_count} rows loaded, ${data.failure_count} rows skipped due to errors.`);
-                }
+            setResults(data);
+            if (data.failure_count === 0) {
+                setSuccessMsg(`Successfully processed Excel template! All ${data.success_count} activities loaded.`);
+            } else if (data.success_count === 0) {
+                setErrorMsg(`Excel template processing failed. ${data.failure_count} rows contain errors.`);
             } else {
-                setErrorMsg(responseData.message || "Failed to process the uploaded file.");
+                setSuccessMsg(`Excel template partially processed: ${data.success_count} rows loaded, ${data.failure_count} rows skipped due to errors.`);
             }
         } catch (err: unknown) {
             console.error(err);
             const errMsg = getErrorMessage(err, "Failed to upload file. Please verify parameters and check server status.");
             setErrorMsg(errMsg);
-        } finally {
-            setIsUploading(false);
         }
     };
 
@@ -324,7 +278,7 @@ export default function BulkUploadFuelPage() {
                                 <input
                                     ref={fileInputRef}
                                     type="file"
-                                    accept=".xlsx, .xls"
+                                    accept=".xlsx,.xlsm"
                                     className="hidden"
                                     onChange={handleFileChange}
                                 />
@@ -356,7 +310,7 @@ export default function BulkUploadFuelPage() {
                                             Drag & drop your populated template here
                                         </p>
                                         <p className="text-xs text-on-surface-variant mt-1">
-                                            or click to browse from files (.xlsx, .xls)
+                                            or click to browse from files (.xlsx, .xlsm)
                                         </p>
                                     </div>
                                 )}

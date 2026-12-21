@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
-import { Button } from "@/components/ui/button";
 import { AnimatePresence, motion } from "framer-motion";
 import { FuelActivitySummary } from "@/components/activity/FuelActivitySummary";
 import { FuelActivityTable } from "@/components/activity/FuelActivityTable";
+import { KpiSummarySkeleton } from "@/components/ui/skeleton";
 import { ProtectedRoute } from "@/components/rbac/ProtectedRoute";
 import { Authorize } from "@/components/rbac/Authorize";
-import { useFuelActivities } from "@/lib/activity/hooks";
+import { useFuelActivitiesPaginated } from "@/lib/activity/hooks";
 import { useFacilities } from "@/lib/facility/hooks";
 
 function FuelActivitiesContent() {
@@ -17,19 +17,29 @@ function FuelActivitiesContent() {
     const [emissionType, setEmissionType] = useState("");
     const [selectedFacility, setSelectedFacility] = useState("");
     const [selectedFuel, setSelectedFuel] = useState("");
-    const [showFilters, setShowFilters] = useState(false);
     const [dropdownOpen, setDropdownOpen] = useState(false);
+    const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = useState(15);
 
     const filterParams = useMemo(
         () => ({
             status: status || undefined,
             emission_type: emissionType || undefined,
             facility_id: selectedFacility || undefined,
+            page,
+            page_size: pageSize,
         }),
-        [status, emissionType, selectedFacility],
+        [status, emissionType, selectedFacility, page, pageSize],
     );
 
-    const { data: activities = [], isPending, isError } = useFuelActivities(filterParams);
+    const { data: paginatedResult, isPending, isFetching, isError } = useFuelActivitiesPaginated(filterParams);
+    const activities = useMemo(() => paginatedResult?.items ?? [], [paginatedResult]);
+    const pagination = paginatedResult?.pagination ?? {
+        total: activities.length,
+        page,
+        page_size: pageSize,
+        total_pages: 1,
+    };
     const { data: facilities = [] } = useFacilities();
 
     const facilityOptions = useMemo(() => facilities.map((f) => ({ id: f.id, name: f.name })), [facilities]);
@@ -44,6 +54,7 @@ function FuelActivitiesContent() {
         setEmissionType("");
         setSelectedFacility("");
         setSelectedFuel("");
+        setPage(1);
     }
 
     const filteredActivities = useMemo(() => {
@@ -63,11 +74,6 @@ function FuelActivitiesContent() {
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                    <Button variant="secondary" size="md" onClick={() => setShowFilters((s) => !s)}>
-                        <MaterialIcon name="filter_list" size="sm" />
-                        Filter
-                    </Button>
-
                     <Authorize
                         feature="scope_1"
                         level="write"
@@ -122,88 +128,42 @@ function FuelActivitiesContent() {
                 </div>
             </div>
 
-            {/* Filter Drawer */}
-            {showFilters ? (
-                <div className="grid grid-cols-1 gap-3 rounded-lg border border-outline-variant bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-5">
-                    <select
-                        aria-label="Filter by facility"
-                        className="rounded-md border border-outline-variant bg-transparent px-3 py-2 text-sm text-on-surface"
-                        value={selectedFacility}
-                        onChange={(e) => setSelectedFacility(e.target.value)}>
-                        <option value="">All facilities</option>
-                        {facilityOptions.map((facility) => (
-                            <option key={facility.id} value={facility.id}>
-                                {facility.name}
-                            </option>
-                        ))}
-                    </select>
-
-                    <select
-                        aria-label="Filter by fuel type"
-                        className="rounded-md border border-outline-variant bg-transparent px-3 py-2 text-sm text-on-surface"
-                        value={selectedFuel}
-                        onChange={(e) => setSelectedFuel(e.target.value)}>
-                        <option value="">All fuels</option>
-                        {fuelOptions.map((fuel) => (
-                            <option key={fuel} value={fuel}>
-                                {fuel}
-                            </option>
-                        ))}
-                    </select>
-
-                    <select
-                        aria-label="Filter by status"
-                        className="rounded-md border border-outline-variant bg-transparent px-3 py-2 text-sm text-on-surface"
-                        value={status}
-                        onChange={(e) => setStatus(e.target.value)}>
-                        <option value="">All statuses</option>
-                        <option value="draft">Draft</option>
-                        <option value="pending">Pending</option>
-                        <option value="verified">Verified</option>
-                        <option value="rejected">Rejected</option>
-                    </select>
-
-                    <select
-                        aria-label="Filter by emission type"
-                        className="rounded-md border border-outline-variant bg-transparent px-3 py-2 text-sm text-on-surface"
-                        value={emissionType}
-                        onChange={(e) => setEmissionType(e.target.value)}>
-                        <option value="">All emission types</option>
-                        <option value="stationary">Stationary</option>
-                        <option value="mobile">Mobile</option>
-                    </select>
-
-                    <div className="flex items-center justify-end gap-2">
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            type="button"
-                            onClick={handleRefresh}
-                            className="border-none bg-transparent">
-                            <MaterialIcon name="refresh" size="lg" />
-                        </Button>
-                    </div>
-                </div>
-            ) : null}
-
-            <FuelActivitySummary activities={filteredActivities} />
+            {isPending ? <KpiSummarySkeleton count={4} /> : <FuelActivitySummary activities={filteredActivities} />}
 
             <FuelActivityTable
                 activities={filteredActivities}
                 isLoading={isPending}
+                isFetching={isFetching}
                 isError={isError}
                 selectedFacility={selectedFacility}
                 selectedFuel={selectedFuel}
                 status={status}
                 emissionType={emissionType}
-                showFilters={showFilters}
-                onToggleFilters={setShowFilters}
-                onFacilityChange={setSelectedFacility}
-                onFuelChange={setSelectedFuel}
-                onStatusChange={setStatus}
-                onEmissionTypeChange={setEmissionType}
+                onFacilityChange={(val) => {
+                    setSelectedFacility(val);
+                    setPage(1);
+                }}
+                onFuelChange={(val) => {
+                    setSelectedFuel(val);
+                    setPage(1);
+                }}
+                onStatusChange={(val) => {
+                    setStatus(val);
+                    setPage(1);
+                }}
+                onEmissionTypeChange={(val) => {
+                    setEmissionType(val);
+                    setPage(1);
+                }}
+                onClearFilters={handleRefresh}
                 facilityOptions={facilityOptions}
                 fuelOptions={fuelOptions}
+                pagination={pagination}
+                onPageChange={setPage}
+                onPageSizeChange={(nextSize) => {
+                    setPageSize(nextSize);
+                    setPage(1);
+                }}
             />
         </div>
     );

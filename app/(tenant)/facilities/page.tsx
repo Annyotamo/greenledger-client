@@ -11,6 +11,7 @@ import { ProtectedRoute } from "@/components/rbac/ProtectedRoute";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CustomSelect } from "@/components/ui/select";
+import { KpiSummarySkeleton } from "@/components/ui/skeleton";
 import {
     useFacilities,
     useFacilitiesMap,
@@ -48,7 +49,8 @@ function FacilitiesContent() {
     const [typeFilter, setTypeFilter] = useState("");
     const [page, setPage] = useState(1);
 
-    const { data: allFacilities = [] } = useFacilities();
+    const allFacilitiesQuery = useFacilities();
+    const allFacilities = allFacilitiesQuery.data ?? [];
     const paginatedQuery = useFacilitiesPaginated({
         page,
         page_size: 20,
@@ -118,7 +120,11 @@ function FacilitiesContent() {
             </div>
 
             {/* Stats Row */}
-            <FacilitySummary facilities={allFacilities} />
+            {allFacilitiesQuery.isPending ? (
+                <KpiSummarySkeleton count={4} />
+            ) : (
+                <FacilitySummary facilities={allFacilities} />
+            )}
 
             {/* Filter Bar */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3">
@@ -163,7 +169,7 @@ function FacilitiesContent() {
                     facilities={paginatedQuery.data?.items ?? []}
                     pagination={paginatedQuery.data?.pagination}
                     onPageChange={setPage}
-                    isLoading={paginatedQuery.isPending}
+                    isLoading={paginatedQuery.isPending || paginatedQuery.isFetching}
                     isError={paginatedQuery.isError}
                 />
             ) : (

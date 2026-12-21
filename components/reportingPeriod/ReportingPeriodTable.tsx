@@ -2,6 +2,7 @@ import Link from "next/link";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ReportingPeriod } from "@/lib/reportingPeriods/types";
 import { cn } from "@/lib/utils/cn";
@@ -42,7 +43,24 @@ export function ReportingPeriodTable({ periods, isLoading = false, isError = fal
                         </h3>
                     </div>
                 </CardHeader>
-                <div className="p-card-padding text-center text-on-surface-variant">Loading...</div>
+                <div className="overflow-x-auto">
+                    <Table>
+                        <TableHeader>
+                            <TableRow className="hover:bg-transparent">
+                                <TableHead>Period Name</TableHead>
+                                <TableHead>Reporting Year</TableHead>
+                                <TableHead>Period Range</TableHead>
+                                <TableHead>Status</TableHead>
+                                <TableHead>Total Emissions</TableHead>
+                                <TableHead>Created</TableHead>
+                                <TableHead className="text-right">Actions</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            <TableSkeletonRows rows={5} columns={7} cellClassName="py-3.5 px-4" />
+                        </TableBody>
+                    </Table>
+                </div>
             </Card>
         );
     }

@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
+import { DetailPageSkeleton } from "@/components/ui/skeleton";
 import { useDeleteFacility, useFacility, useUpdateFacility } from "@/lib/facility/hooks";
 import {
     FACILITY_STATUS_LABELS,
@@ -67,13 +68,7 @@ function FacilityDetailContent() {
     };
 
     if (isLoading) {
-        return (
-            <div className="max-w-5xl mx-auto py-12 px-container-margin">
-                <Card className="p-12 text-center text-on-surface-variant font-sans text-body-md">
-                    Loading facility details...
-                </Card>
-            </div>
-        );
+        return <DetailPageSkeleton />;
     }
 
     if (isError || !facility) {

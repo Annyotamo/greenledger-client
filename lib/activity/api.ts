@@ -1,6 +1,19 @@
 import { privateApi } from "@/lib/http/client";
-import { toApiRequestError } from "@/lib/utils/error";
-import type { FuelActivity, FuelActivityApiResponse, FuelActivityItemDto } from "./types";
+import { ApiRequestError, toApiRequestError, unwrapApiResponse, type APIResponseEnvelope } from "@/lib/utils/error";
+import type {
+    ActivityDocumentListFilterParams,
+    ActivityDocumentListResponse,
+    ActivityDocumentPresignRequest,
+    ActivityDocumentPresignResponse,
+    FuelActivity,
+    FuelActivityApiResponse,
+    FuelActivityBulkExcelResponse,
+    FuelActivityFilterParams,
+    FuelBulkCreateFailureItem,
+    FuelBulkCreateResponse,
+    FuelBulkCreateResult,
+    PaginatedFuelActivitiesResult,
+} from "./types";
 import type {
     ElectricityActivity,
     ElectricityActivityApiResponse,
@@ -146,6 +159,7 @@ function mapFuelActivityItem(dto: any): FuelActivity {
         activityEndDate: ctx.activity_end_date || "",
         scopeType: act.scope_type || "SCOPE_1",
         fuelId: act.fuel_id || act.custom_fuel_id || fuelObj.id || "",
+        customFuelId: act.custom_fuel_id || null,
         fuelName: fuelObj.name || fac.fuel?.name || "Custom Fuel",
         fuelSlug: fuelObj.slug || fac.fuel?.slug || "",
         fuelIsRenewable: fuelObj.renewable ?? fac.fuel?.renewable ?? false,
@@ -215,22 +229,7 @@ function mapFuelActivityItem(dto: any): FuelActivity {
     };
 }
 
-export async function getFuelActivities(filters?: {
-    status?: string;
-    emission_type?: string;
-    facility_id?: string;
-    sub_unit_id?: string;
-    reporting_period_id?: string;
-    meter_id?: string;
-    fuel_id?: string;
-    data_quality_tier?: string;
-    activity_start_date?: string;
-    activity_end_date?: string;
-    page?: number;
-    page_size?: number;
-    sort_by?: string;
-    sort_order?: string;
-}): Promise<FuelActivity[]> {
+function buildFuelActivityQueryString(filters?: FuelActivityFilterParams): string {
     const params = new URLSearchParams();
     if (filters?.status) params.append("status", filters.status.toLowerCase());
     if (filters?.emission_type) params.append("emission_type", filters.emission_type.toLowerCase());
@@ -246,12 +245,37 @@ export async function getFuelActivities(filters?: {
     if (filters?.page_size) params.append("page_size", String(filters.page_size));
     if (filters?.sort_by) params.append("sort_by", filters.sort_by);
     if (filters?.sort_order) params.append("sort_order", filters.sort_order);
-
     const qs = params.toString();
-    const url = `/tenant/activity/fuel${qs ? `?${qs}` : ""}`;
+    return qs ? `?${qs}` : "";
+}
+
+export async function getFuelActivitiesPaginated(
+    filters?: FuelActivityFilterParams,
+): Promise<PaginatedFuelActivitiesResult> {
+    const url = `/tenant/activity/fuel${buildFuelActivityQueryString(filters)}`;
     const response = await privateApi.get<FuelActivityApiResponse>(url);
-    const rawItems = response.data.data?.items ?? response.data.data ?? [];
-    return Array.isArray(rawItems) ? rawItems.map(mapFuelActivityItem) : [];
+    const rawItems = response.data.data?.items ?? [];
+    const items = Array.isArray(rawItems) ? rawItems.map(mapFuelActivityItem) : [];
+    const rawPagination = response.data.data?.pagination;
+    const page = rawPagination?.page ?? filters?.page ?? 1;
+    const pageSize = rawPagination?.page_size ?? filters?.page_size ?? 15;
+    const total = rawPagination?.total ?? items.length;
+    const totalPages = rawPagination?.total_pages ?? Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
+
+    return {
+        items,
+        pagination: {
+            total,
+            page,
+            page_size: pageSize,
+            total_pages: totalPages,
+        },
+    };
+}
+
+export async function getFuelActivities(filters?: FuelActivityFilterParams): Promise<FuelActivity[]> {
+    const { items } = await getFuelActivitiesPaginated(filters);
+    return items;
 }
 
 export async function getFuelActivityById(activityId: string): Promise<FuelActivity> {
@@ -305,19 +329,194 @@ export async function amendFuelActivity(activityId: string, payload: Record<stri
     return response.data;
 }
 
+const FUEL_BULK_MAX_ITEMS = 100;
+const ALLOWED_FUEL_EXCEL_EXTENSIONS = [".xlsx", ".xlsm"] as const;
+
+export function isValidFuelExcelFile(fileName: string): boolean {
+    const lower = fileName.trim().toLowerCase();
+    return ALLOWED_FUEL_EXCEL_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+/**
+ * Bulk create Scope 1 fuel activities via JSON (POST /tenant/activity/fuel/bulk).
+ * Automatically chunks requests into batches of 100 items so the backend's 100-row cap
+ * is never exceeded (exceeding 100 triggers a 500 server error).
+ */
+export async function bulkCreateFuelActivities(
+    items: Array<Record<string, unknown>>,
+): Promise<FuelBulkCreateResult> {
+    if (items.length === 0) {
+        return { created: [], failed: [] };
+    }
+
+    const created: FuelActivity[] = [];
+    const failed: FuelBulkCreateFailureItem[] = [];
+
+    for (let offset = 0; offset < items.length; offset += FUEL_BULK_MAX_ITEMS) {
+        const chunk = items.slice(offset, offset + FUEL_BULK_MAX_ITEMS);
+        const batch = await unwrapApiResponse<FuelBulkCreateResponse>(
+            privateApi.post<APIResponseEnvelope<FuelBulkCreateResponse>>("/tenant/activity/fuel/bulk", chunk),
+            "Failed to bulk create fuel activities.",
+        );
+
+        if (Array.isArray(batch.created)) {
+            created.push(...batch.created.map(mapFuelActivityItem));
+        }
+        if (Array.isArray(batch.failed)) {
+            for (const entry of batch.failed) {
+                failed.push({
+                    index: offset + entry.index,
+                    error: entry.error,
+                });
+            }
+        }
+    }
+
+    return { created, failed };
+}
+
+/**
+ * Download formatted Excel bulk upload template (GET /tenant/activity/fuel/excel/template).
+ */
+export async function downloadFuelExcelTemplate(): Promise<Blob> {
+    const response = await privateApi.get("/tenant/activity/fuel/excel/template", {
+        responseType: "blob",
+    });
+    return response.data as Blob;
+}
+
+/**
+ * Upload .xlsx/.xlsm workbook to bulk create fuel activities (POST /tenant/activity/fuel/bulk/excel).
+ * Validates extension client-side because the backend throws a 500 error for unsupported formats.
+ */
+export async function bulkUploadFuelExcel(params: {
+    reportingPeriodId: string;
+    file: File;
+    sourceId?: string;
+}): Promise<FuelActivityBulkExcelResponse> {
+    if (!isValidFuelExcelFile(params.file.name)) {
+        throw new ApiRequestError("Invalid file type. Only .xlsx and .xlsm Excel files are supported.", {
+            statusCode: 422,
+            errorCode: "VALIDATION_ERROR",
+        });
+    }
+
+    const formData = new FormData();
+    formData.append("reporting_period_id", params.reportingPeriodId);
+    if (params.sourceId) {
+        formData.append("source_id", params.sourceId);
+    }
+    formData.append("file", params.file);
+
+    return unwrapApiResponse<FuelActivityBulkExcelResponse>(
+        privateApi.post<APIResponseEnvelope<FuelActivityBulkExcelResponse>>(
+            "/tenant/activity/fuel/bulk/excel",
+            formData,
+            {
+                headers: {
+                    "Content-Type": "multipart/form-data",
+                },
+            },
+        ),
+        "Failed to process the uploaded Excel file.",
+    );
+}
+
+function resolveAbsoluteUrl(candidate: string | null | undefined): string | null {
+    if (!candidate) return null;
+    const trimmed = candidate.trim();
+    if (!trimmed) return null;
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (trimmed.startsWith("/")) {
+        const apiBase = process.env.NEXT_PUBLIC_BASE_URL || "https://dev.greenledgeresg.com/api/v1";
+        try {
+            const origin = new URL(apiBase).origin;
+            return `${origin}${trimmed}`;
+        } catch {
+            return null;
+        }
+    }
+    return null;
+}
+
+/**
+ * Resolves the best full, browser-openable URL for an activity document.
+ * Always prefers the full 1-hour S3 presigned URL over short/relative paths or bare S3 keys.
+ */
+export function resolveActivityDocumentUrl(
+    doc: {
+        s3PresignedUrl?: string | null;
+        viewUrl?: string | null;
+        downloadUrl?: string | null;
+        sourceUrl?: string | null;
+        source_url?: string | null;
+    },
+    mode: "view" | "download" = "view",
+): string | null {
+    const candidates =
+        mode === "download"
+            ? [doc.s3PresignedUrl, doc.downloadUrl, doc.viewUrl, doc.sourceUrl, doc.source_url]
+            : [doc.s3PresignedUrl, doc.viewUrl, doc.downloadUrl, doc.sourceUrl, doc.source_url];
+
+    for (const candidate of candidates) {
+        const resolved = resolveAbsoluteUrl(candidate);
+        if (resolved) return resolved;
+    }
+    return null;
+}
+
 export async function getFuelActivityDocuments(activityId: string) {
     const response = await privateApi.get(`/tenant/activity/fuel/${activityId}/documents`);
     return response.data?.data ?? response.data;
 }
 
-export async function presignFuelActivityDocumentUrl(activityId: string, payload: { document_name: string; document_type: string }) {
-    const response = await privateApi.post(`/tenant/activity/fuel/${activityId}/documents/presign`, payload);
-    return response.data?.data ?? response.data;
+/**
+ * Request a 15-minute presigned S3 PUT URL for a fuel activity document.
+ * Always includes fuel_activity_id matching the path parameter to satisfy backend XOR validation.
+ */
+export async function presignFuelActivityDocumentUrl(
+    activityId: string,
+    payload: ActivityDocumentPresignRequest,
+): Promise<ActivityDocumentPresignResponse> {
+    return unwrapApiResponse<ActivityDocumentPresignResponse>(
+        privateApi.post<APIResponseEnvelope<ActivityDocumentPresignResponse>>(
+            `/tenant/activity/fuel/${activityId}/documents/presign`,
+            {
+                fuel_activity_id: activityId,
+                document_name: payload.document_name,
+                content_type: payload.content_type,
+            },
+        ),
+        "Failed to generate upload URL.",
+    );
 }
 
 export async function deleteFuelActivityDocument(activityId: string, documentId: string) {
     const response = await privateApi.delete(`/tenant/activity/fuel/${activityId}/documents/${documentId}`);
     return response.data;
+}
+
+/**
+ * Cross-activity document browser (GET /tenant/activity-document).
+ * Covers both fuel and electricity activity documents.
+ */
+export async function getActivityDocuments(
+    filters?: ActivityDocumentListFilterParams,
+): Promise<ActivityDocumentListResponse> {
+    const params: Record<string, string | number> = {};
+    if (filters?.reporting_period_id) params.reporting_period_id = filters.reporting_period_id;
+    if (filters?.facility_id) params.facility_id = filters.facility_id;
+    if (filters?.document_type) params.document_type = filters.document_type;
+    if (filters?.document_date_from) params.document_date_from = filters.document_date_from;
+    if (filters?.document_date_to) params.document_date_to = filters.document_date_to;
+    if (filters?.issued_by) params.issued_by = filters.issued_by;
+    if (filters?.page) params.page = filters.page;
+    if (filters?.page_size) params.page_size = filters.page_size;
+
+    return unwrapApiResponse<ActivityDocumentListResponse>(
+        privateApi.get<APIResponseEnvelope<ActivityDocumentListResponse>>("/tenant/activity-document", { params }),
+        "Failed to load activity documents.",
+    );
 }
 
 export interface TenantS3UploadResult {
@@ -361,8 +560,21 @@ export async function uploadS3File(file: File, options?: { folder?: string }): P
     return result.url;
 }
 
-export async function uploadFuelActivityDocument(activityId: string, payload: Record<string, unknown>) {
-    const response = await privateApi.post(`/tenant/activity/fuel/${activityId}/documents`, payload);
+export async function uploadFuelActivityDocument(
+    activityId: string,
+    payload: FormData | Record<string, unknown>,
+) {
+    const response = await privateApi.post(
+        `/tenant/activity/fuel/${activityId}/documents`,
+        payload,
+        payload instanceof FormData
+            ? {
+                  headers: {
+                      "Content-Type": "multipart/form-data",
+                  },
+              }
+            : undefined,
+    );
     return response.data;
 }
 

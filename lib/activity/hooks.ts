@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+    getActivityDocuments,
     getFuelActivities,
+    getFuelActivitiesPaginated,
     getFuelActivityById,
     approveFuelActivity,
     verifyFuelActivity,
@@ -8,6 +10,8 @@ import {
     submitFuelActivity,
     deleteFuelActivity,
     amendFuelActivity,
+    bulkCreateFuelActivities,
+    bulkUploadFuelExcel,
     getElectricityActivities,
     getElectricityActivityById,
     approveElectricityActivity,
@@ -17,24 +21,27 @@ import {
     deleteElectricityActivity,
     amendElectricityActivity,
 } from "./api";
+import type {
+    ActivityDocumentListFilterParams,
+    ActivityDocumentListResponse,
+    FuelActivityBulkExcelResponse,
+    FuelActivityFilterParams,
+    FuelBulkCreateResult,
+    PaginatedFuelActivitiesResult,
+} from "./types";
 
-export function useFuelActivities(filters?: {
-    status?: string;
-    usage_type?: string;
-    emission_type?: string;
-    facility_id?: string;
-    reporting_period_id?: string;
-    meter_id?: string;
-    fuel_id?: string;
-    data_quality_tier?: string;
-    activity_start_date?: string;
-    activity_end_date?: string;
-    page?: number;
-    page_size?: number;
-}) {
+export function useFuelActivities(filters?: FuelActivityFilterParams) {
     return useQuery({
         queryKey: ["fuel-activities", filters],
         queryFn: () => getFuelActivities(filters),
+    });
+}
+
+export function useFuelActivitiesPaginated(filters?: FuelActivityFilterParams) {
+    return useQuery<PaginatedFuelActivitiesResult, Error>({
+        queryKey: ["fuel-activities", "paginated", filters],
+        queryFn: () => getFuelActivitiesPaginated(filters),
+        placeholderData: (prev) => prev,
     });
 }
 
@@ -110,6 +117,41 @@ export function useAmendFuelActivity() {
             queryClient.invalidateQueries({ queryKey: ["ghg-dashboard"] });
             queryClient.invalidateQueries({ queryKey: ["energy-dashboard"] });
         },
+    });
+}
+
+export function useBulkCreateFuelActivities() {
+    const queryClient = useQueryClient();
+    return useMutation<FuelBulkCreateResult, Error, Array<Record<string, unknown>>>({
+        mutationFn: (items) => bulkCreateFuelActivities(items),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ["fuel-activities"] });
+            queryClient.invalidateQueries({ queryKey: ["ghg-dashboard"] });
+            queryClient.invalidateQueries({ queryKey: ["energy-dashboard"] });
+        },
+    });
+}
+
+export function useBulkUploadFuelExcel() {
+    const queryClient = useQueryClient();
+    return useMutation<
+        FuelActivityBulkExcelResponse,
+        Error,
+        { reportingPeriodId: string; file: File; sourceId?: string }
+    >({
+        mutationFn: (params) => bulkUploadFuelExcel(params),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ["fuel-activities"] });
+            queryClient.invalidateQueries({ queryKey: ["ghg-dashboard"] });
+            queryClient.invalidateQueries({ queryKey: ["energy-dashboard"] });
+        },
+    });
+}
+
+export function useActivityDocuments(filters?: ActivityDocumentListFilterParams) {
+    return useQuery<ActivityDocumentListResponse, Error>({
+        queryKey: ["activity-documents", filters],
+        queryFn: () => getActivityDocuments(filters),
     });
 }
 

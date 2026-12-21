@@ -12,6 +12,7 @@ import {
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Portal } from "@/components/ui/portal";
+import { resolveActivityDocumentUrl } from "@/lib/activity/api";
 import { useFuelActivity } from "@/lib/activity/hooks";
 import type { FuelActivity } from "@/lib/activity/types";
 import { formatSubUnitTypeLabel } from "@/lib/facility/types";
@@ -464,18 +465,22 @@ export function FuelActivityDetailModal({
                                                 </div>
                                             </div>
                                         </div>
-                                        {doc.source_url ? (
-                                            <a
-                                                href={doc.source_url}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="shrink-0 flex items-center gap-1 bg-white border border-slate-200 hover:bg-slate-100 text-primary px-3 py-1.5 rounded-md text-xs font-semibold shadow-xs transition-colors">
-                                                <span>Download</span>
-                                                <MaterialIcon name="open_in_new" size="xs" />
-                                            </a>
-                                        ) : (
-                                            <span className="text-[10px] text-slate-400 italic">No link</span>
-                                        )}
+                                        {(() => {
+                                            const href = resolveActivityDocumentUrl(doc, "download");
+                                            if (!href) {
+                                                return <span className="text-[10px] text-slate-400 italic">No link</span>;
+                                            }
+                                            return (
+                                                <a
+                                                    href={href}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="shrink-0 flex items-center gap-1 bg-white border border-slate-200 hover:bg-slate-100 text-primary px-3 py-1.5 rounded-md text-xs font-semibold shadow-xs transition-colors">
+                                                    <span>Download</span>
+                                                    <MaterialIcon name="open_in_new" size="xs" />
+                                                </a>
+                                            );
+                                        })()}
                                     </div>
                                 ))}
                             </div>

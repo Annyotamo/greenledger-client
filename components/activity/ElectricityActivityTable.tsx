@@ -7,7 +7,9 @@ import { getScope2Report } from "@/lib/ghg/api";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableFilterBar } from "@/components/ui/table-filter-bar";
 import type { ElectricityActivity } from "@/lib/activity/electricityTypes";
 import { ExportReportModal } from "./ExportReportModal";
 import { ElectricityActivityDetailModal } from "./ElectricityActivityDetailModal";
@@ -121,33 +123,41 @@ type DateRange = {
 export function ElectricityActivityTable({
     activities,
     isLoading,
+    isFetching = false,
     isError,
     status,
+    accountingMethod = "",
     electricityActivityType,
     dataQualityTier,
     sourceType,
     selectedFacility,
     onStatusChange,
+    onAccountingMethodChange,
     onElectricityActivityTypeChange,
     onDataQualityTierChange,
     onSourceTypeChange,
     onFacilityChange,
+    onClearFilters,
     facilityOptions,
 }: {
     activities: ElectricityActivity[];
     isLoading: boolean;
+    isFetching?: boolean;
     isError: boolean;
     status: string;
+    accountingMethod?: string;
     electricityActivityType: string;
     dataQualityTier: string;
     sourceType: string;
     selectedFacility: string;
     onStatusChange: (value: string) => void;
+    onAccountingMethodChange?: (value: string) => void;
     onElectricityActivityTypeChange: (value: string) => void;
     onDataQualityTierChange: (value: string) => void;
     onSourceTypeChange: (value: string) => void;
     onFacilityChange: (value: string) => void;
-    facilityOptions: string[];
+    onClearFilters?: () => void;
+    facilityOptions: Array<{ id: string; name: string }>;
 }) {
     const [isExportModalOpen, setIsExportModalOpen] = useState(false);
     const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
@@ -175,6 +185,72 @@ export function ElectricityActivityTable({
                     </Button>
                 </div>
             </div>
+            <TableFilterBar
+                onClearAll={onClearFilters}
+                filters={[
+                    {
+                        id: "facility",
+                        label: "Filter by facility",
+                        allLabel: "All facilities",
+                        value: selectedFacility,
+                        options: facilityOptions.map((f) => ({ label: f.name, value: f.id })),
+                        onChange: onFacilityChange,
+                    },
+                    {
+                        id: "status",
+                        label: "Filter by status",
+                        allLabel: "All statuses",
+                        value: status,
+                        options: [
+                            { label: "Draft", value: "draft" },
+                            { label: "Submitted", value: "submitted" },
+                            { label: "Approved", value: "approved" },
+                            { label: "Rejected", value: "rejected" },
+                        ],
+                        onChange: onStatusChange,
+                    },
+                    ...(onAccountingMethodChange
+                        ? [
+                              {
+                                  id: "accountingMethod",
+                                  label: "Filter by accounting method",
+                                  allLabel: "All methods",
+                                  value: accountingMethod,
+                                  options: [
+                                      { label: "Location-Based", value: "location_based" },
+                                      { label: "Market-Based", value: "market_based" },
+                                  ],
+                                  onChange: onAccountingMethodChange,
+                              },
+                          ]
+                        : []),
+                    {
+                        id: "activityType",
+                        label: "Filter by activity type",
+                        allLabel: "All types",
+                        value: electricityActivityType,
+                        options: [
+                            { label: "Grid Import", value: "grid_import" },
+                            { label: "Renewable", value: "renewable" },
+                            { label: "Captive", value: "captive" },
+                            { label: "Other", value: "other" },
+                        ],
+                        onChange: onElectricityActivityTypeChange,
+                    },
+                    {
+                        id: "dataQualityTier",
+                        label: "Filter by data quality",
+                        allLabel: "All quality tiers",
+                        value: dataQualityTier,
+                        options: [
+                            { label: "Measured", value: "measured" },
+                            { label: "Calculated", value: "calculated" },
+                            { label: "Estimated", value: "estimated" },
+                        ],
+                        onChange: onDataQualityTierChange,
+                    },
+                ]}
+            />
 
             <ExportReportModal
                 isOpen={isExportModalOpen}
@@ -208,12 +284,8 @@ export function ElectricityActivityTable({
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        {isLoading ? (
-                            <TableRow className="border-none">
-                                <TableCell className="py-12 text-center font-sans text-xs text-on-surface-variant" colSpan={6}>
-                                    Loading activities...
-                                </TableCell>
-                            </TableRow>
+                        {isLoading || isFetching ? (
+                            <TableSkeletonRows rows={6} columns={6} cellClassName="py-3 px-4" />
                         ) : isError ? (
                             <TableRow className="border-none">
                                 <TableCell className="py-12 text-center font-sans text-xs text-error font-medium" colSpan={6}>

@@ -6,6 +6,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { ReportingPeriodSummary } from "@/components/reportingPeriod/ReportingPeriodSummary";
 import { ReportingPeriodTable } from "@/components/reportingPeriod/ReportingPeriodTable";
+import { KpiSummarySkeleton } from "@/components/ui/skeleton";
 import { ProtectedRoute } from "@/components/rbac/ProtectedRoute";
 import { Authorize } from "@/components/rbac/Authorize";
 import { useReportingPeriods } from "@/lib/reportingPeriods/hooks";
@@ -58,7 +59,11 @@ function ReportingPeriodsContent() {
             </div>
 
             {/* Summary Section */}
-            <ReportingPeriodSummary periods={filteredPeriods} />
+            {isPending ? (
+                <KpiSummarySkeleton count={4} />
+            ) : (
+                <ReportingPeriodSummary periods={filteredPeriods} />
+            )}
 
             {/* Table Section */}
             <ReportingPeriodTable periods={filteredPeriods} isLoading={isPending} isError={isError} />

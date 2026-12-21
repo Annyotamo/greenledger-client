@@ -6,6 +6,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
     FACILITY_STATUS_LABELS,
@@ -81,13 +82,7 @@ export function FacilityPortfolioTable({
                         </TableHeader>
                         <TableBody>
                             {isLoading ? (
-                                <TableRow className="border-none">
-                                    <TableCell
-                                        className="py-12 px-4 text-center text-on-surface-variant"
-                                        colSpan={7}>
-                                        Loading facilities...
-                                    </TableCell>
-                                </TableRow>
+                                <TableSkeletonRows rows={5} columns={7} cellClassName="py-3.5 px-4" />
                             ) : isError ? (
                                 <TableRow className="border-none">
                                     <TableCell className="py-12 px-4 text-center text-error" colSpan={7}>

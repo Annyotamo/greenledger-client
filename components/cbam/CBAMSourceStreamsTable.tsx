@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { CBAMSourceStream } from "@/lib/cbam/types";
 import { CBAM_MAX_SOURCE_STREAMS, formatActivityUnitLabel } from "@/lib/cbam/validation";
@@ -163,14 +164,7 @@ export function CBAMSourceStreamsTable({
                     </TableHeader>
                     <TableBody>
                         {isLoading ? (
-                            <TableRow>
-                                <TableCell colSpan={9} className="text-center py-12 font-sans text-xs text-slate-500">
-                                    <div className="flex items-center justify-center gap-2">
-                                        <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-                                        <span>Loading CBAM source streams...</span>
-                                    </div>
-                                </TableCell>
-                            </TableRow>
+                            <TableSkeletonRows rows={6} columns={9} cellClassName="py-3 px-3" />
                         ) : filteredStreams.length === 0 ? (
                             <TableRow>
                                 <TableCell colSpan={9} className="text-center py-12 font-sans text-xs text-slate-500">

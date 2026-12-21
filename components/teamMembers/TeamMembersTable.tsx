@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Authorize } from "@/components/rbac/Authorize";
 import { useResetUserTotpMfa } from "@/lib/teamMembers/hooks";
@@ -109,7 +110,13 @@ export function TeamMembersTable({
                         </h3>
                     </div>
                 </CardHeader>
-                <div className="p-card-padding text-center text-on-surface-variant">Loading team members...</div>
+                <div className="overflow-x-auto">
+                    <Table>
+                        <TableBody>
+                            <TableSkeletonRows rows={5} columns={6} cellClassName="py-3.5 px-4" />
+                        </TableBody>
+                    </Table>
+                </div>
             </Card>
         );
     }

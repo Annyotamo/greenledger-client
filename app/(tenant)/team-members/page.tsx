@@ -6,6 +6,7 @@ import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { TeamMembersSummary } from "@/components/teamMembers/TeamMembersSummary";
 import { TeamMembersTable } from "@/components/teamMembers/TeamMembersTable";
+import { KpiSummarySkeleton } from "@/components/ui/skeleton";
 import { ProtectedRoute } from "@/components/rbac/ProtectedRoute";
 import { Authorize } from "@/components/rbac/Authorize";
 import { useTeamMembers } from "@/lib/teamMembers/hooks";
@@ -48,7 +49,7 @@ function TeamMembersContent() {
                 </Authorize>
             </div>
 
-            <TeamMembersSummary members={members} />
+            {isPending ? <KpiSummarySkeleton count={4} /> : <TeamMembersSummary members={members} />}
 
             <TeamMembersTable members={filtered} isLoading={isPending} isError={isError} />
         </div>

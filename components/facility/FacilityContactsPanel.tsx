@@ -9,6 +9,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { CustomSelect } from "@/components/ui/select";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
     useCreateFacilityContact,
@@ -255,11 +256,7 @@ export function FacilityContactsPanel({ facilityId }: FacilityContactsPanelProps
                             </TableHeader>
                             <TableBody>
                                 {isLoading ? (
-                                    <TableRow>
-                                        <TableCell colSpan={5} className="text-center py-8 text-on-surface-variant">
-                                            Loading contacts...
-                                        </TableCell>
-                                    </TableRow>
+                                    <TableSkeletonRows rows={4} columns={5} cellClassName="py-3 px-4" />
                                 ) : isError ? (
                                     <TableRow>
                                         <TableCell colSpan={5} className="text-center py-8 text-error">

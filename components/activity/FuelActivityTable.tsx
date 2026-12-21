@@ -10,9 +10,12 @@ import { approveFuelActivity, verifyFuelActivity, rejectFuelActivity, submitFuel
 import { MaterialIcon } from "@/components/icons/MaterialIcon";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Pagination } from "@/components/ui/pagination";
 import { Portal } from "@/components/ui/portal";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { FuelActivity } from "@/lib/activity/types";
+import { TableFilterBar } from "@/components/ui/table-filter-bar";
+import type { FuelActivity, FuelActivityPagination } from "@/lib/activity/types";
 import { FuelActivityDetailModal } from "./FuelActivityDetailModal";
 import { ExportReportModal } from "./ExportReportModal";
 
@@ -92,6 +95,7 @@ type DateRange = {
 export function FuelActivityTable({
     activities,
     isLoading,
+    isFetching = false,
     isError,
     searchTerm = "",
     selectedFacility,
@@ -103,13 +107,16 @@ export function FuelActivityTable({
     onFuelChange,
     onStatusChange,
     onEmissionTypeChange,
+    onClearFilters,
     facilityOptions,
     fuelOptions,
-    showFilters,
-    onToggleFilters,
+    pagination,
+    onPageChange,
+    onPageSizeChange,
 }: {
     activities: FuelActivity[];
     isLoading: boolean;
+    isFetching?: boolean;
     isError: boolean;
     searchTerm?: string;
     selectedFacility: string;
@@ -121,10 +128,12 @@ export function FuelActivityTable({
     onFuelChange: (value: string) => void;
     onStatusChange: (value: string) => void;
     onEmissionTypeChange: (value: string) => void;
+    onClearFilters?: () => void;
     facilityOptions: Array<{ id: string; name: string }>;
     fuelOptions: string[];
-    showFilters?: boolean;
-    onToggleFilters?: (v: boolean) => void;
+    pagination?: FuelActivityPagination;
+    onPageChange?: (page: number) => void;
+    onPageSizeChange?: (pageSize: number) => void;
 }) {
     const router = useRouter();
     const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -270,6 +279,53 @@ export function FuelActivityTable({
                     </Button>
                 </div>
             </div>
+            <TableFilterBar
+                onClearAll={onClearFilters}
+                filters={[
+                    {
+                        id: "facility",
+                        label: "Filter by facility",
+                        allLabel: "All facilities",
+                        value: selectedFacility,
+                        options: facilityOptions.map((f) => ({ label: f.name, value: f.id })),
+                        onChange: onFacilityChange,
+                    },
+                    {
+                        id: "fuel",
+                        label: "Filter by fuel",
+                        allLabel: "All fuels",
+                        value: selectedFuel,
+                        options: fuelOptions.map((fuel) => ({ label: fuel, value: fuel })),
+                        onChange: onFuelChange,
+                    },
+                    {
+                        id: "status",
+                        label: "Filter by status",
+                        allLabel: "All statuses",
+                        value: status,
+                        options: [
+                            { label: "Draft", value: "draft" },
+                            { label: "Submitted", value: "submitted" },
+                            { label: "Approved", value: "approved" },
+                            { label: "Rejected", value: "rejected" },
+                        ],
+                        onChange: onStatusChange,
+                    },
+                    {
+                        id: "emissionType",
+                        label: "Filter by emission type",
+                        allLabel: "All types",
+                        value: emissionType,
+                        options: [
+                            { label: "Stationary", value: "stationary" },
+                            { label: "Mobile", value: "mobile" },
+                            { label: "Process", value: "process" },
+                            { label: "Fugitive", value: "fugitive" },
+                        ],
+                        onChange: onEmissionTypeChange,
+                    },
+                ]}
+            />
             {onSearchChange ? (
                 <div className="border-b border-outline-variant/60 bg-surface px-4 py-3">
                     <input
@@ -301,36 +357,37 @@ export function FuelActivityTable({
                 }}
             />
 
-            <div className="overflow-x-auto bg-white">
-                <Table className="w-full table-auto">
+            <div className="bg-white">
+                <Table className="w-full table-fixed">
                     <TableHeader>
                         <TableRow className="bg-slate-50/80 border-b border-outline-variant/60">
-                            <TableHead className="py-2.5 px-4 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">Period</TableHead>
-                            <TableHead className="py-2.5 px-4 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">Type</TableHead>
-                            <TableHead className="py-2.5 px-4 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">Fuel Source</TableHead>
-                            <TableHead className="py-2.5 px-4 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">Quantity</TableHead>
-                            <TableHead className="py-2.5 px-4 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">Emissions</TableHead>
-                            <TableHead className="py-2.5 px-4 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">Docs</TableHead>
-                            <TableHead className="py-2.5 px-4 font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500">Status</TableHead>
-                            <TableHead className="py-2.5 px-4" />
+                            <TableHead className="w-[17%] py-2.5 px-3 font-sans text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Period</TableHead>
+                            <TableHead className="w-[10%] py-2.5 px-2 font-sans text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Type</TableHead>
+                            <TableHead className="w-[21%] py-2.5 px-2 font-sans text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Fuel Source</TableHead>
+                            <TableHead className="w-[10%] py-2.5 px-2 text-center font-sans text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Quantity</TableHead>
+                            <TableHead className="w-[12%] py-2.5 px-2 text-center font-sans text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">tCO₂e / Unit</TableHead>
+                            <TableHead className="w-[13%] py-2.5 px-2 text-right font-sans text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Emissions</TableHead>
+                            <TableHead className="w-[6%] py-2.5 px-1 text-center font-sans text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Docs</TableHead>
+                            <TableHead className="w-[8%] py-2.5 px-1.5 text-center font-sans text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Status</TableHead>
+                            <TableHead className="w-[3%] py-2.5 px-1" />
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        {isLoading ? (
-                            <TableRow className="border-none">
-                                <TableCell className="py-12 text-center font-sans text-xs text-on-surface-variant" colSpan={8}>
-                                    Loading fuel activities...
-                                </TableCell>
-                            </TableRow>
+                        {isLoading || isFetching ? (
+                            <TableSkeletonRows
+                                rows={Math.min(pagination?.page_size ?? 8, 8)}
+                                columns={9}
+                                cellClassName="py-3 px-2"
+                            />
                         ) : isError ? (
                             <TableRow className="border-none">
-                                <TableCell className="py-12 text-center font-sans text-xs text-error font-medium" colSpan={8}>
+                                <TableCell className="py-12 text-center font-sans text-xs text-error font-medium" colSpan={9}>
                                     Unable to load fuel activities. Refresh to try again.
                                 </TableCell>
                             </TableRow>
                         ) : activities.length === 0 ? (
                             <TableRow className="border-none">
-                                <TableCell className="py-12 text-center font-sans text-xs text-on-surface-variant" colSpan={8}>
+                                <TableCell className="py-12 text-center font-sans text-xs text-on-surface-variant" colSpan={9}>
                                     No fuel activity records available.
                                 </TableCell>
                             </TableRow>
@@ -346,52 +403,76 @@ export function FuelActivityTable({
                                         (activityEnd.getTime() - activityStart.getTime()) / (1000 * 60 * 60 * 24),
                                     ) + 1,
                                 );
+                                const perUnitTco2e =
+                                    activity.quantity > 0
+                                        ? activity.calculatedTCo2e / activity.quantity
+                                        : activity.factorTCo2e;
 
                                 return (
                                     <TableRow
                                         key={activity.id}
                                         onClick={() => router.push(`/activities/fuel/${activity.id}`)}
                                         className="hover:bg-slate-50/90 transition-colors cursor-pointer border-b border-slate-100 last:border-none">
-                                        <TableCell className="py-2.5 px-4 text-nowrap">
-                                            <div className="flex items-center gap-2">
-                                                <span className="font-sans font-semibold text-xs text-slate-900">
+                                        <TableCell className="py-2.5 px-3 align-middle">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <span className="truncate font-sans font-semibold text-xs text-slate-900 tabular-nums" title={formatShortPeriod(activity.activityStartDate, activity.activityEndDate)}>
                                                     {formatShortPeriod(activity.activityStartDate, activity.activityEndDate)}
                                                 </span>
-                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 font-sans text-[10px] font-medium text-slate-600">
+                                                <span className="shrink-0 px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-medium text-slate-600 tabular-nums">
                                                     {activeDays}d
                                                 </span>
                                             </div>
                                             {(activity.subUnitName || activity.subUnit?.name) && (
-                                                <div className="mt-0.5 flex items-center gap-1 font-sans text-[10px] text-primary/80 font-medium">
-                                                    <MaterialIcon name="domain" size="xs" className="text-secondary" />
-                                                    <span className="truncate max-w-[140px]">{activity.subUnitName || activity.subUnit?.name}</span>
+                                                <div className="mt-0.5 flex items-center gap-1 font-sans text-[10.5px] text-primary/80 font-medium min-w-0">
+                                                    <MaterialIcon name="domain" size="xs" className="text-secondary shrink-0" />
+                                                    <span className="truncate">{activity.subUnitName || activity.subUnit?.name}</span>
                                                 </div>
                                             )}
                                         </TableCell>
-                                        <TableCell className="py-2.5 px-4">
+                                        <TableCell className="py-2.5 px-2 align-middle">
                                             <span
-                                                className={`inline-flex items-center rounded-md px-2 py-0.5 font-sans text-[10px] font-semibold tracking-wide uppercase ${getEmissionTypeClass(
+                                                className={`inline-flex items-center rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold tracking-wide uppercase whitespace-nowrap ${getEmissionTypeClass(
                                                     activity.emissionType,
                                                 )}`}>
                                                 {getEmissionTypeLabel(activity.emissionType)}
                                             </span>
                                         </TableCell>
-                                        <TableCell className="py-2.5 px-4">
-                                            <div className="font-sans font-semibold text-xs text-slate-900">{activity.fuelName}</div>
-                                            <div className="font-sans text-[10px] text-slate-500 font-medium truncate max-w-[150px]">
-                                                {activity.fuelFactorStandard} {activity.fuelFactorGwpBasis ? `(GWP: ${activity.fuelFactorGwpBasis})` : activity.source?.gwpBasis ? `(GWP: ${activity.source.gwpBasis})` : ""}
+                                        <TableCell className="py-2.5 px-2 align-middle">
+                                            <div className="truncate font-sans font-semibold text-xs text-slate-900" title={activity.fuelName}>
+                                                {activity.fuelName}
+                                            </div>
+                                            <div
+                                                className="truncate font-sans text-[10.5px] text-slate-500 font-medium"
+                                                title={`${activity.fuelFactorStandard} ${activity.fuelFactorGwpBasis ? `(GWP: ${activity.fuelFactorGwpBasis})` : activity.source?.gwpBasis ? `(GWP: ${activity.source.gwpBasis})` : ""}`}>
+                                                {activity.fuelFactorStandard}{" "}
+                                                {activity.fuelFactorGwpBasis
+                                                    ? `(GWP: ${activity.fuelFactorGwpBasis})`
+                                                    : activity.source?.gwpBasis
+                                                      ? `(GWP: ${activity.source.gwpBasis})`
+                                                      : ""}
                                             </div>
                                         </TableCell>
-                                        <TableCell className="py-2.5 px-4 font-sans text-xs">
-                                            <span className="font-semibold text-slate-900 tabular-nums">
-                                                {activity.quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })}
-                                            </span>
-                                            <span className="ml-1 text-[10px] text-slate-500 uppercase font-medium">
-                                                {activity.unitSymbol}
-                                            </span>
-                                        </TableCell>
-                                        <TableCell className="py-2.5 px-4 font-sans text-xs">
+                                        <TableCell className="py-2.5 px-2 text-center align-middle font-sans text-xs">
                                             <div className="font-semibold text-slate-900 tabular-nums">
+                                                {activity.quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                                            </div>
+                                            <div className="text-[10px] text-slate-500 uppercase font-medium truncate">
+                                                {activity.unitSymbol}
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className="py-2.5 px-2 text-center align-middle font-sans text-xs">
+                                            <div className="font-semibold text-secondary tabular-nums">
+                                                {perUnitTco2e.toLocaleString(undefined, {
+                                                    minimumFractionDigits: 4,
+                                                    maximumFractionDigits: 4,
+                                                })}
+                                            </div>
+                                            <div className="text-[10px] text-slate-500 font-medium truncate">
+                                                tCO₂e / {activity.unitSymbol.toLowerCase()}
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className="py-2.5 px-2 text-right align-middle font-sans text-xs">
+                                            <div className="font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                                                 {activity.calculatedTCo2e.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tCO₂e
                                             </div>
                                             {activity.energyContentGJ > 0 ? (
@@ -400,29 +481,30 @@ export function FuelActivityTable({
                                                 </div>
                                             ) : null}
                                         </TableCell>
-                                        <TableCell className="py-2.5 px-4 text-xs">
-                                            <div className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-sans text-[10px] font-medium text-slate-700">
+                                        <TableCell className="py-2.5 px-1 text-center align-middle">
+                                            <div
+                                                className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-slate-700 tabular-nums"
+                                                title={`${activity.documentsCount} ${activity.documentsCount === 1 ? "doc" : "docs"}`}>
                                                 <MaterialIcon name="insert_drive_file" size="xs" className="text-slate-500" />
-                                                {activity.documentsCount} docs
+                                                {activity.documentsCount}
                                             </div>
                                         </TableCell>
-                                        <TableCell className="py-2.5 px-4">
+                                        <TableCell className="py-2.5 px-1.5 text-center align-middle">
                                             <span
-                                                className={`inline-flex items-center rounded-md px-2 py-0.5 font-sans text-[10px] font-semibold uppercase tracking-wider ${statusClass}`}>
+                                                className={`inline-flex items-center rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap ${statusClass}`}>
                                                 {status}
                                             </span>
                                         </TableCell>
-                                        <TableCell className="relative" onClick={(e) => e.stopPropagation()}>
+                                        <TableCell className="relative py-2 px-1 text-center align-middle" onClick={(e) => e.stopPropagation()}>
                                             <button
                                                 aria-label="Open actions"
                                                 data-action-toggle
                                                 onClick={(e) => {
                                                     e.stopPropagation();
-                                                    // toggle menu for this activity
                                                     const id = activity.id;
                                                     setOpenMenuId((current) => (current === id ? null : id));
                                                 }}
-                                                className="inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-surface-container-high">
+                                                className="inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-surface-container-high cursor-pointer">
                                                 <MaterialIcon name="more_horiz" size="sm" />
                                             </button>
 
@@ -441,14 +523,34 @@ export function FuelActivityTable({
                                                             <span>View Details</span>
                                                         </div>
                                                     </button>
-                                                    <Link
-                                                        href={`/activities/fuel/${activity.id}/edit`}
-                                                        className="block px-3 py-2 hover:bg-surface-container-high">
-                                                        <div className="flex items-center gap-2">
-                                                            <MaterialIcon name="edit" size="sm" />
-                                                            <span>Edit</span>
+                                                    {["locked", "archived"].includes((activity.periodStatus ?? "").toLowerCase()) ? (
+                                                        <div
+                                                            className="block px-3 py-2 text-on-surface-variant/50 cursor-not-allowed"
+                                                            title="Locked or archived reporting periods cannot be modified">
+                                                            <div className="flex items-center gap-2">
+                                                                <MaterialIcon name="lock" size="sm" />
+                                                                <span>Period Locked</span>
+                                                            </div>
                                                         </div>
-                                                    </Link>                                                    {activity.workflowStatus.toLowerCase() === "draft" ? (
+                                                    ) : ["approved", "verified"].includes(activity.workflowStatus.toLowerCase()) ? (
+                                                        <Link
+                                                            href={`/activities/fuel/${activity.id}/edit`}
+                                                            className="block px-3 py-2 hover:bg-surface-container-high">
+                                                            <div className="flex items-center gap-2 text-amber-700 font-medium">
+                                                                <MaterialIcon name="history_edu" size="sm" />
+                                                                <span>Amend</span>
+                                                            </div>
+                                                        </Link>
+                                                    ) : (
+                                                        <Link
+                                                            href={`/activities/fuel/${activity.id}/edit`}
+                                                            className="block px-3 py-2 hover:bg-surface-container-high">
+                                                            <div className="flex items-center gap-2">
+                                                                <MaterialIcon name="edit" size="sm" />
+                                                                <span>Edit</span>
+                                                            </div>
+                                                        </Link>
+                                                    )}                                                    {activity.workflowStatus.toLowerCase() === "draft" ? (
                                                         <button
                                                             onClick={() => {
                                                                 setConfirmState({
@@ -529,26 +631,16 @@ export function FuelActivityTable({
                 </Table>
             </div>
 
-            <div className="flex flex-col gap-4 border-t border-outline-variant bg-surface p-4 md:flex-row md:items-center md:justify-between">
-                <span className="font-sans text-xs text-on-surface-variant">
-                    Showing 1-{Math.min(activities.length, 15)} of {activities.length} activities
-                </span>
-                <div className="flex items-center gap-2">
-                    <button
-                        className="rounded border border-outline-variant bg-white p-2 text-on-surface-variant hover:bg-surface-container-high disabled:opacity-50"
-                        disabled>
-                        <MaterialIcon name="chevron_left" size="sm" />
-                    </button>
-                    <div className="flex items-center gap-1 rounded border border-outline-variant bg-white px-2 py-1">
-                        <span className="px-3 py-1 rounded bg-primary text-on-primary text-xs font-semibold">1</span>
-                    </div>
-                    <button
-                        className="rounded border border-outline-variant bg-white p-2 text-on-surface-variant hover:bg-surface-container-high disabled:opacity-50"
-                        disabled>
-                        <MaterialIcon name="chevron_right" size="sm" />
-                    </button>
-                </div>
-            </div>
+            <Pagination
+                page={pagination?.page ?? 1}
+                pageSize={pagination?.page_size ?? 15}
+                total={pagination?.total ?? activities.length}
+                totalPages={pagination?.total_pages ?? 1}
+                onPageChange={(nextPage) => onPageChange?.(nextPage)}
+                onPageSizeChange={onPageSizeChange}
+                itemLabel="activities"
+                isFetching={isFetching}
+            />
 
             {selectedActivity && (
                 <FuelActivityDetailModal

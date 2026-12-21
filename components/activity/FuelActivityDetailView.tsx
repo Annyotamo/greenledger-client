@@ -29,6 +29,7 @@ import {
     rejectFuelActivity,
     submitFuelActivity,
     deleteFuelActivity,
+    resolveActivityDocumentUrl,
 } from "@/lib/activity/api";
 import type { FuelActivity } from "@/lib/activity/types";
 import { formatSubUnitTypeLabel } from "@/lib/facility/types";
@@ -258,12 +259,30 @@ export function FuelActivityDetailView({ activity }: { activity: FuelActivity })
                         <span>{copied ? "Copied ID" : "Copy ID"}</span>
                     </Button>
 
-                    <Link href={`/activities/fuel/${activity.id}/edit`}>
-                        <Button variant="secondary" size="sm">
-                            <MaterialIcon name="edit" size="xs" />
-                            <span>Edit</span>
+                    {["locked", "archived"].includes((activity.periodStatus ?? "").toLowerCase()) ? (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled
+                            title="Locked or archived reporting periods cannot be modified">
+                            <MaterialIcon name="lock" size="xs" />
+                            <span>Period Locked</span>
                         </Button>
-                    </Link>
+                    ) : ["approved", "verified"].includes(activity.workflowStatus.toLowerCase()) ? (
+                        <Link href={`/activities/fuel/${activity.id}/edit`}>
+                            <Button variant="secondary" size="sm">
+                                <MaterialIcon name="history_edu" size="xs" />
+                                <span>Amend</span>
+                            </Button>
+                        </Link>
+                    ) : (
+                        <Link href={`/activities/fuel/${activity.id}/edit`}>
+                            <Button variant="secondary" size="sm">
+                                <MaterialIcon name="edit" size="xs" />
+                                <span>Edit</span>
+                            </Button>
+                        </Link>
+                    )}
 
                     {activity.workflowStatus.toLowerCase() === "draft" && (
                         <button
@@ -1011,30 +1030,49 @@ export function FuelActivityDetailView({ activity }: { activity: FuelActivity })
                                     </div>
 
                                     <div className="flex items-center gap-2 pt-2">
-                                        {(doc.viewUrl || doc.s3PresignedUrl || doc.sourceUrl) && (
-                                            <a
-                                                href={doc.viewUrl || doc.s3PresignedUrl || doc.sourceUrl}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="flex-1">
-                                                <Button variant="secondary" size="sm" className="w-full text-xs font-medium">
-                                                    <MaterialIcon name="visibility" size="xs" />
-                                                    <span>View</span>
-                                                </Button>
-                                            </a>
-                                        )}
+                                        {(() => {
+                                            const viewHref = resolveActivityDocumentUrl(doc, "view");
+                                            const downloadHref = resolveActivityDocumentUrl(doc, "download");
 
-                                        {(doc.downloadUrl || doc.s3PresignedUrl || doc.sourceUrl) && (
-                                            <a
-                                                href={doc.downloadUrl || doc.s3PresignedUrl || doc.sourceUrl}
-                                                download
-                                                className="flex-1">
-                                                <Button variant="primary" size="sm" className="w-full text-xs font-medium">
-                                                    <MaterialIcon name="download" size="xs" />
-                                                    <span>Download</span>
-                                                </Button>
-                                            </a>
-                                        )}
+                                            if (!viewHref && !downloadHref) {
+                                                return (
+                                                    <span className="text-xs text-on-surface-variant italic">
+                                                        No valid file URL available
+                                                    </span>
+                                                );
+                                            }
+
+                                            return (
+                                                <>
+                                                    {viewHref && (
+                                                        <a
+                                                            href={viewHref}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="flex-1">
+                                                            <Button variant="secondary" size="sm" className="w-full text-xs font-medium">
+                                                                <MaterialIcon name="visibility" size="xs" />
+                                                                <span>View</span>
+                                                            </Button>
+                                                        </a>
+                                                    )}
+
+                                                    {downloadHref && (
+                                                        <a
+                                                            href={downloadHref}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            download={doc.fileName || doc.documentName || true}
+                                                            className="flex-1">
+                                                            <Button variant="primary" size="sm" className="w-full text-xs font-medium">
+                                                                <MaterialIcon name="download" size="xs" />
+                                                                <span>Download</span>
+                                                            </Button>
+                                                        </a>
+                                                    )}
+                                                </>
+                                            );
+                                        })()}
                                     </div>
                                 </div>
                             ))}
